@@ -32,6 +32,7 @@ public class APPService : IAPPService
             PlanningYearId = app.PlanningYearId,
             APPReference = app.APPReference,
             Status = app.Status,
+            RevisionNo = app.RevisionNo,
             TotalEstimatedBudget = app.Categories.Sum(
                 category => category.TotalEstimatedBudget),
             CreatedAt = app.CreatedAt,
@@ -44,11 +45,15 @@ public class APPService : IAPPService
     public async Task<APPDetailDto?> GetByIdAsync(int id)
     {
         var app = await _context.APPs
+            .AsNoTracking()
             .Include(x => x.Categories)
                 .ThenInclude(x => x.Items)
                     .ThenInclude(x => x.Sources)
                         .ThenInclude(x => x.PPMPItem)
                             .ThenInclude(x => x.PPMP)
+            .Include(x => x.PreparedByUser)
+            .Include(x => x.RecommendedByUser)
+            .Include(x => x.ApprovedByUser)
             .FirstOrDefaultAsync(x => x.APPId == id);
 
         if (app == null)
@@ -96,6 +101,7 @@ public class APPService : IAPPService
         // Only reviewed PPMPs for the selected planning year are eligible.
         var reviewedPPMPs = await _context.PPMPs
             .Include(x => x.Items)
+            .Include(x => x.Department)
             .Where(x =>
                 x.PlanningYearId == planningYearId &&
                 x.Status == "Reviewed")
@@ -114,77 +120,68 @@ public class APPService : IAPPService
                 "Please review the PPMP records before generating the APP.");
         }
 
-        await using var transaction =
-            await _context.Database.BeginTransactionAsync();
+        var now = DateTime.UtcNow;
 
-        try
+        var app = new APPEntity
         {
-            var now = DateTime.UtcNow;
+            PlanningYearId = planningYearId,
+            CreatedBy = createdBy,
 
-            var app = new APPEntity
+            // Use the selected planning year, not the server's current year.
+            APPReference =
+                $"APP-{planningYear.Year}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
+
+            Status = APPStatuses.Draft,
+            CreatedAt = now,
+            Categories = []
+        };
+
+        // Consolidate into APP categories.
+        // Keep each source PPMP item separate for traceability.
+        var allPPMPItems = reviewedPPMPs
+            .SelectMany(ppmp => ppmp.Items)
+            .ToList();
+
+        var groupedItems = allPPMPItems
+            .GroupBy(item => item.CategoryId);
+
+        foreach (var categoryGroup in groupedItems)
+        {
+            var appCategory = new APPCategory
             {
-                PlanningYearId = planningYearId,
-                CreatedBy = createdBy,
-
-                // Use the selected planning year, not the server's current year.
-                APPReference =
-                    $"APP-{planningYear.Year}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
-
-                Status = "Draft",
-                CreatedAt = now,
-                Categories = []
+                CategoryId = categoryGroup.Key,
+                TotalEstimatedBudget = 0,
+                Items = []
             };
 
-            // Consolidate into APP categories.
-            // Keep each source PPMP item separate for traceability.
-            var allPPMPItems = reviewedPPMPs
-                .SelectMany(ppmp => ppmp.Items)
-                .ToList();
-
-            var groupedItems = allPPMPItems
-                .GroupBy(item => item.CategoryId);
-
-            foreach (var categoryGroup in groupedItems)
+            foreach (var ppmpItem in categoryGroup)
             {
-                var appCategory = new APPCategory
-                {
-                    CategoryId = categoryGroup.Key,
-                    TotalEstimatedBudget = 0,
-                    Items = []
-                };
+                var appItem = CreateAPPItemFromPPMPItem(
+                    ppmpItem,
+                    ppmpItem.PPMP.Department.DepartmentName);
 
-                foreach (var ppmpItem in categoryGroup)
-                {
-                    var appItem = CreateAPPItemFromPPMPItem(ppmpItem);
+                appCategory.Items.Add(appItem);
 
-                    appCategory.Items.Add(appItem);
-
-                    appCategory.TotalEstimatedBudget +=
-                        appItem.EstimatedBudget;
-                }
-
-                app.Categories.Add(appCategory);
+                appCategory.TotalEstimatedBudget +=
+                    appItem.EstimatedBudget;
             }
 
-            _context.APPs.Add(app);
-
-            // Mark source PPMPs as included in the APP.
-            foreach (var ppmp in reviewedPPMPs)
-            {
-                ppmp.Status = "Included in APP";
-                ppmp.UpdatedAt = now;
-            }
-
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
-
-            return BuildAPPResult(app, reviewedPPMPs.Count);
+            app.Categories.Add(appCategory);
         }
-        catch
+
+        _context.APPs.Add(app);
+
+        // Mark source PPMPs as included in the APP.
+        foreach (var ppmp in reviewedPPMPs)
         {
-            await transaction.RollbackAsync();
-            throw;
+            ppmp.Status = "Included in APP";
+            ppmp.UpdatedAt = now;
         }
+
+        // SaveChanges is atomic and works with the configured SQL retry strategy.
+        await _context.SaveChangesAsync();
+
+        return BuildAPPResult(app, reviewedPPMPs.Count);
     }
 
     public async Task<GenerateAPPResultDto> AddReviewedPPMPsAsync(
@@ -204,7 +201,7 @@ public class APPService : IAPPService
         }
 
         // Do not modify an APP that has moved beyond Draft.
-        if (app.Status != "Draft")
+        if (app.Status != APPStatuses.Draft)
         {
             throw new InvalidOperationException(
                 "Only Draft APP records can receive additional PPMPs.");
@@ -222,6 +219,7 @@ public class APPService : IAPPService
         // Find subsequently reviewed PPMPs for this APP's planning year.
         var reviewedPPMPs = await _context.PPMPs
             .Include(x => x.Items)
+            .Include(x => x.Department)
             .Where(x =>
                 x.PlanningYearId == app.PlanningYearId &&
                 x.Status == "Reviewed")
@@ -258,62 +256,158 @@ public class APPService : IAPPService
                 "Please check their PPMP statuses and APP source records.");
         }
 
-        await using var transaction =
-            await _context.Database.BeginTransactionAsync();
+        var now = DateTime.UtcNow;
 
-        try
+        // Add each PPMP item to its matching APP category.
+        foreach (var ppmp in reviewedPPMPs)
         {
-            var now = DateTime.UtcNow;
-
-            // Add each PPMP item to its matching APP category.
-            foreach (var ppmp in reviewedPPMPs)
+            foreach (var ppmpItem in ppmp.Items)
             {
-                foreach (var ppmpItem in ppmp.Items)
+                var appCategory = app.Categories
+                    .FirstOrDefault(x =>
+                        x.CategoryId == ppmpItem.CategoryId);
+
+                // Create the category only if this APP does not have it yet.
+                if (appCategory == null)
                 {
-                    var appCategory = app.Categories
-                        .FirstOrDefault(x =>
-                            x.CategoryId == ppmpItem.CategoryId);
-
-                    // Create the category only if this APP does not have it yet.
-                    if (appCategory == null)
+                    appCategory = new APPCategory
                     {
-                        appCategory = new APPCategory
-                        {
-                            CategoryId = ppmpItem.CategoryId,
-                            TotalEstimatedBudget = 0,
-                            Items = []
-                        };
+                        CategoryId = ppmpItem.CategoryId,
+                        TotalEstimatedBudget = 0,
+                        Items = []
+                    };
 
-                        app.Categories.Add(appCategory);
-                    }
-
-                    // Keep the source PPMP item as a separate APP item.
-                    var appItem = CreateAPPItemFromPPMPItem(ppmpItem);
-
-                    appCategory.Items.Add(appItem);
-
-                    appCategory.TotalEstimatedBudget +=
-                        appItem.EstimatedBudget;
+                    app.Categories.Add(appCategory);
                 }
 
-                ppmp.Status = "Included in APP";
-                ppmp.UpdatedAt = now;
+                // Keep the source PPMP item as a separate APP item.
+                var appItem = CreateAPPItemFromPPMPItem(
+                    ppmpItem,
+                    ppmp.Department.DepartmentName);
+
+                appCategory.Items.Add(appItem);
+
+                appCategory.TotalEstimatedBudget +=
+                    appItem.EstimatedBudget;
             }
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
+            ppmp.Status = "Included in APP";
+            ppmp.UpdatedAt = now;
+        }
 
-            return BuildAPPResult(app, reviewedPPMPs.Count);
-        }
-        catch
+        // SaveChanges is atomic and works with the configured SQL retry strategy.
+        await _context.SaveChangesAsync();
+
+        return BuildAPPResult(app, reviewedPPMPs.Count);
+    }
+
+    public Task<APPDetailDto> MarkPreparedAsync(int appId, int preparedBy) =>
+        RecordApprovalAsync(
+            appId,
+            preparedBy,
+            APPApprovalRoles.PreparedBy,
+            APPStatuses.Draft,
+            APPStatuses.Prepared,
+            (query, at) => query.ExecuteUpdateAsync(setters => setters
+                .SetProperty(app => app.PreparedByUserId, preparedBy)
+                .SetProperty(app => app.PreparedAt, at)
+                .SetProperty(app => app.Status, APPStatuses.Prepared)));
+
+    public Task<APPDetailDto> MarkRecommendedAsync(int appId, int recommendedBy) =>
+        RecordApprovalAsync(
+            appId,
+            recommendedBy,
+            APPApprovalRoles.RecommendedBy,
+            APPStatuses.Prepared,
+            APPStatuses.Recommended,
+            (query, at) => query.ExecuteUpdateAsync(setters => setters
+                .SetProperty(app => app.RecommendedByUserId, recommendedBy)
+                .SetProperty(app => app.RecommendedAt, at)
+                .SetProperty(app => app.Status, APPStatuses.Recommended)));
+
+    public Task<APPDetailDto> MarkApprovedAsync(int appId, int approvedBy) =>
+        RecordApprovalAsync(
+            appId,
+            approvedBy,
+            APPApprovalRoles.ApprovedBy,
+            APPStatuses.Recommended,
+            APPStatuses.Approved,
+            (query, at) => query.ExecuteUpdateAsync(setters => setters
+                .SetProperty(app => app.ApprovedByUserId, approvedBy)
+                .SetProperty(app => app.ApprovedAt, at)
+                .SetProperty(app => app.Status, APPStatuses.Approved)));
+
+    private async Task<APPDetailDto> RecordApprovalAsync(
+        int appId,
+        int userId,
+        string requiredRole,
+        string expectedStatus,
+        string nextStatus,
+        Func<IQueryable<APPEntity>, DateTime, Task<int>> updateApproval)
+    {
+        var app = await _context.APPs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.APPId == appId);
+
+        if (app is null)
         {
-            await transaction.RollbackAsync();
-            throw;
+            throw new KeyNotFoundException("The APP record does not exist.");
         }
+
+        if (app.Status != expectedStatus)
+        {
+            throw new InvalidOperationException(
+                $"The APP must be in {expectedStatus} status before it can be marked {nextStatus}.");
+        }
+
+        var user = await _context.Users
+            .Include(x => x.UserRoles)
+                .ThenInclude(x => x.Role)
+            .FirstOrDefaultAsync(x => x.UserId == userId);
+
+        if (user is null || !user.IsActive)
+        {
+            throw new InvalidOperationException(
+                "The authenticated user does not exist or is inactive.");
+        }
+
+        if (!user.UserRoles.Any(x => x.Role.RoleName == requiredRole))
+        {
+            throw new InvalidOperationException(
+                $"The user must have the {requiredRole} role to perform this APP approval.");
+        }
+
+        if (app.PreparedByUserId == userId ||
+            app.RecommendedByUserId == userId ||
+            app.ApprovedByUserId == userId)
+        {
+            throw new InvalidOperationException(
+                "Each APP approval stage must be completed by a different user.");
+        }
+
+        var updateQuery = _context.APPs
+            .Where(x =>
+                x.APPId == appId &&
+                x.Status == expectedStatus &&
+                x.PreparedByUserId == app.PreparedByUserId &&
+                x.RecommendedByUserId == app.RecommendedByUserId &&
+                x.ApprovedByUserId == app.ApprovedByUserId);
+        var updatedCount = await updateApproval(updateQuery, DateTime.UtcNow);
+
+        if (updatedCount == 0)
+        {
+            throw new InvalidOperationException(
+                "The APP changed while this sign-off was being recorded. Reload it and try again.");
+        }
+
+        return await GetByIdAsync(appId)
+            ?? throw new InvalidOperationException(
+                "The APP approval was saved, but its details could not be retrieved.");
     }
 
     private static APPItem CreateAPPItemFromPPMPItem(
-        Drmc.Procurement.Domain.Entities.Procurement.PPMPItem ppmpItem)
+        Drmc.Procurement.Domain.Entities.Procurement.PPMPItem ppmpItem,
+        string endUser)
     {
         return new APPItem
         {
@@ -323,6 +417,16 @@ public class APPService : IAPPService
             ItemType = ppmpItem.ItemType,
             Unit = ppmpItem.Unit,
             Specifications = ppmpItem.Specifications,
+            PAPCode = ppmpItem.ItemCode,
+            ProcurementProjectName = ppmpItem.ItemDescription,
+            GeneralDescription = ppmpItem.GeneralDescriptionAndObjective,
+            EndUser = endUser,
+            Classification = ppmpItem.ProjectType,
+            ModeOfProcurement = ppmpItem.RecommendedModeOfProcurement,
+            StartOfProcurementActivity = ppmpItem.StartOfProcurementActivity,
+            EndOfProcurementActivity = ppmpItem.EndOfProcurementActivity,
+            SourceOfFunds = ppmpItem.SourceOfFunds,
+            Remarks = ppmpItem.AttachedSupportingDocuments,
             TotalQuantity = ppmpItem.Quantity,
             EstimatedUnitPrice = ppmpItem.UnitPrice,
             EstimatedBudget = ppmpItem.EstimatedBudget,
@@ -366,10 +470,22 @@ public class APPService : IAPPService
             CreatedBy = app.CreatedBy,
             APPReference = app.APPReference,
             Status = app.Status,
+            RevisionNo = app.RevisionNo,
             TotalEstimatedBudget = app.Categories.Sum(
                 category => category.TotalEstimatedBudget),
             CreatedAt = app.CreatedAt,
             ApprovedAt = app.ApprovedAt,
+            PreparedByUserId = app.PreparedByUserId,
+            PreparedByName = app.PreparedByUser?.FullName,
+            PreparedByPosition = app.PreparedByUser?.Position,
+            PreparedAt = app.PreparedAt,
+            RecommendedByUserId = app.RecommendedByUserId,
+            RecommendedByName = app.RecommendedByUser?.FullName,
+            RecommendedByPosition = app.RecommendedByUser?.Position,
+            RecommendedAt = app.RecommendedAt,
+            ApprovedByUserId = app.ApprovedByUserId,
+            ApprovedByName = app.ApprovedByUser?.FullName,
+            ApprovedByPosition = app.ApprovedByUser?.Position,
 
             Categories = app.Categories.Select(category =>
                 new APPCategoryDto
@@ -389,6 +505,30 @@ public class APPService : IAPPService
                             ItemType = item.ItemType,
                             Unit = item.Unit,
                             Specifications = item.Specifications,
+                            PAPCode = item.PAPCode,
+                            ObjectCode = item.ObjectCode,
+                            ProcurementProjectName = item.ProcurementProjectName,
+                            GeneralDescription = item.GeneralDescription,
+                            EndUser = item.EndUser,
+                            Classification = item.Classification,
+                            ModeOfProcurement = item.ModeOfProcurement,
+                            BidEvaluationCriteria = item.BidEvaluationCriteria,
+                            MarginalizedSectorConsideration = item.MarginalizedSectorConsideration,
+                            GreenTechnicalSpecifications = item.GreenTechnicalSpecifications,
+                            TargetPRSubmissionDate = item.TargetPRSubmissionDate,
+                            StartOfProcurementActivity = item.StartOfProcurementActivity,
+                            EndOfProcurementActivity = item.EndOfProcurementActivity,
+                            SourceOfFunds = item.SourceOfFunds,
+                            MOOE = item.MOOE,
+                            CapitalOutlay = item.CapitalOutlay,
+                            MultiYearContractCost = item.MultiYearContractCost,
+                            LifeCycleCost = item.LifeCycleCost,
+                            ProcurementStrategyTools = item.ProcurementStrategyTools,
+                            ProspectiveBidders = item.ProspectiveBidders,
+                            PotentialObservers = item.PotentialObservers,
+                            ProcurementAgent = item.ProcurementAgent,
+                            CollaboratingEntities = item.CollaboratingEntities,
+                            Remarks = item.Remarks,
                             TotalQuantity = item.TotalQuantity,
                             EstimatedUnitPrice =
                                 item.EstimatedUnitPrice,

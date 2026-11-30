@@ -6,6 +6,8 @@ public class PPMPDetailDto
 
     public string PPMPReference { get; set; } = string.Empty;
 
+    public string PPMPType { get; set; } = string.Empty;
+
     public int DepartmentId { get; set; }
 
     public string DepartmentName { get; set; } = string.Empty;
@@ -17,6 +19,8 @@ public class PPMPDetailDto
     public int CreatedBy { get; set; }
 
     public string CreatedByName { get; set; } = string.Empty;
+
+    public string? CreatedByPosition { get; set; }
 
     public string Status { get; set; } = string.Empty;
 

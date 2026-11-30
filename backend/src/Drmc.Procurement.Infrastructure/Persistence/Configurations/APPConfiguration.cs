@@ -24,6 +24,9 @@ public class APPConfiguration : IEntityTypeConfiguration<APP>
             .HasMaxLength(50)
             .IsRequired();
 
+        builder.Property(a => a.RevisionNo)
+            .IsRequired();
+
         builder.Property(a => a.CreatedAt)
             .IsRequired();
 
@@ -35,6 +38,21 @@ public class APPConfiguration : IEntityTypeConfiguration<APP>
         builder.HasOne(a => a.Creator)
             .WithMany()
             .HasForeignKey(a => a.CreatedBy)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(a => a.PreparedByUser)
+            .WithMany()
+            .HasForeignKey(a => a.PreparedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(a => a.RecommendedByUser)
+            .WithMany()
+            .HasForeignKey(a => a.RecommendedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(a => a.ApprovedByUser)
+            .WithMany()
+            .HasForeignKey(a => a.ApprovedByUserId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }
