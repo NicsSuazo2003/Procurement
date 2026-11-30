@@ -52,6 +52,15 @@ export interface PPPMSummary {
   byStatus: Record<string, number>
 }
 
+export interface PBDCReconciliationRequest {
+  ppmpNumber: string | null
+  planType: 'Indicative' | 'Final'
+  pbdcRecordNumber: string | null
+  approvedWFPBudget: number
+  pbdcStatus: 'Submitted' | 'Reviewed' | 'Approved' | 'Returned'
+  remarks: string | null
+}
+
 // =========================================================
 // SERVICE
 // =========================================================
@@ -211,6 +220,19 @@ export const ppmpApiService = {
       {
         method: 'PATCH',
         body: EMPTY_JSON_BODY,
+      },
+    )
+  },
+
+  reconcilePBDC(
+    id: number,
+    request: PBDCReconciliationRequest,
+  ): Promise<PPMPDetailApi> {
+    return apiRequest<PPMPDetailApi>(
+      `/PPMPs/${id}/pbdc-reconciliation`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(request),
       },
     )
   },

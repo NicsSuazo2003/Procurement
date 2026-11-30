@@ -40,6 +40,14 @@ public class CreatePPMPItemRequest
     public string ProjectType { get; set; } = string.Empty;
 
     public bool PreProcurementConference { get; set; }
+    [StringLength(100)] public string? RecommendedProcurementMode { get; set; }
+    [StringLength(20)] public string? PreProcurementConferenceMonth { get; set; }
+    [StringLength(20)] public string? ProcurementStartMonth { get; set; }
+    [StringLength(20)] public string? ProcurementEndMonth { get; set; }
+    [StringLength(100)] public string? ExpectedDeliveryPeriod { get; set; }
+    [StringLength(100)] public string? FundSource { get; set; }
+    [StringLength(2000)] public string? SupportingDocuments { get; set; }
+    [StringLength(2000)] public string? Remarks { get; set; }
 
     [StringLength(150)]
     public string RecommendedModeOfProcurement { get; set; } = string.Empty;

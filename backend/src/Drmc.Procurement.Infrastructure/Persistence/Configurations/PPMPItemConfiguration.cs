@@ -41,6 +41,14 @@ public class PPMPItemConfiguration : IEntityTypeConfiguration<PPMPItem>
 
         builder.Property(i => i.PreProcurementConference)
             .IsRequired();
+        builder.Property(i => i.RecommendedProcurementMode).HasMaxLength(100);
+        builder.Property(i => i.PreProcurementConferenceMonth).HasMaxLength(20);
+        builder.Property(i => i.ProcurementStartMonth).HasMaxLength(20);
+        builder.Property(i => i.ProcurementEndMonth).HasMaxLength(20);
+        builder.Property(i => i.ExpectedDeliveryPeriod).HasMaxLength(100);
+        builder.Property(i => i.FundSource).HasMaxLength(100);
+        builder.Property(i => i.SupportingDocuments).HasMaxLength(2000);
+        builder.Property(i => i.Remarks).HasMaxLength(2000);
 
         builder.Property(i => i.RecommendedModeOfProcurement)
             .HasMaxLength(150)
