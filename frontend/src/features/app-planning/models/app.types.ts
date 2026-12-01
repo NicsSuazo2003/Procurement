@@ -3,6 +3,7 @@ export interface APPListRecord {
   planningYearId: number
   appReference: string
   status: string
+  appType: 'Indicative' | 'Final' | 'Revised'
   revisionNo: number
   totalEstimatedBudget: number
   createdAt: string
@@ -70,6 +71,8 @@ export interface APPDetail {
   createdBy: number
   appReference: string
   status: string
+  appType: 'Indicative' | 'Final' | 'Revised'
+  revisedReason: string | null
   revisionNo: number
   totalEstimatedBudget: number
   createdAt: string
@@ -92,6 +95,7 @@ export interface GenerateAPPResult {
   appId: number
   appReference: string
   status: string
+  appType: 'Indicative' | 'Final'
   includedPPMPCount: number
   categoryCount: number
   itemCount: number

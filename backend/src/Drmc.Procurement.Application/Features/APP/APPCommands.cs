@@ -4,16 +4,28 @@ using Drmc.Procurement.Application.Features.APP.Interfaces;
 
 namespace Drmc.Procurement.Application.Features.APP.Commands;
 
-public sealed record GenerateAPPCommand(int PlanningYearId, int CreatedBy) : ICommand<GenerateAPPResultDto>;
+public sealed record GenerateAPPCommand(
+    int PlanningYearId,
+    int CreatedBy,
+    string APPType = "Indicative") : ICommand<GenerateAPPResultDto>;
 public sealed record AddReviewedPPMPsCommand(int AppId, int AddedBy) : ICommand<GenerateAPPResultDto>;
 public sealed record PrepareAPPCommand(int AppId, int PreparedBy) : ICommand<APPDetailDto>;
 public sealed record RecommendAPPCommand(int AppId, int RecommendedBy) : ICommand<APPDetailDto>;
 public sealed record ApproveAPPCommand(int AppId, int ApprovedBy) : ICommand<APPDetailDto>;
+public sealed record ReviseAPPCommand(int AppId, int RevisedBy, string Reason) : ICommand<APPDetailDto>;
+public sealed record DistributeAPPCommand(
+    int AppId,
+    int DistributedBy,
+    string RecipientUnit,
+    string? Remarks) : ICommand<APPDetailDto>;
+public sealed record AcknowledgeAPPDistributionCommand(
+    int DistributionId,
+    int AcknowledgedBy) : ICommand<APPDetailDto>;
 
 public sealed class GenerateAPPHandler(IAPPService service) : IRequestHandler<GenerateAPPCommand, GenerateAPPResultDto>
 {
     public Task<GenerateAPPResultDto> Handle(GenerateAPPCommand request, CancellationToken cancellationToken = default) =>
-        service.GenerateAsync(request.PlanningYearId, request.CreatedBy);
+        service.GenerateAsync(request.PlanningYearId, request.CreatedBy, request.APPType);
 }
 
 public sealed class AddReviewedPPMPsHandler(IAPPService service) : IRequestHandler<AddReviewedPPMPsCommand, GenerateAPPResultDto>
@@ -38,4 +50,31 @@ public sealed class ApproveAPPHandler(IAPPService service) : IRequestHandler<App
 {
     public Task<APPDetailDto> Handle(ApproveAPPCommand request, CancellationToken cancellationToken = default) =>
         service.MarkApprovedAsync(request.AppId, request.ApprovedBy);
+}
+
+public sealed class ReviseAPPHandler(IAPPService service) : IRequestHandler<ReviseAPPCommand, APPDetailDto>
+{
+    public Task<APPDetailDto> Handle(ReviseAPPCommand request, CancellationToken cancellationToken = default) =>
+        service.ReviseAsync(request.AppId, request.RevisedBy, request.Reason);
+}
+
+public sealed class DistributeAPPHandler(IAPPService service) : IRequestHandler<DistributeAPPCommand, APPDetailDto>
+{
+    public Task<APPDetailDto> Handle(DistributeAPPCommand request, CancellationToken cancellationToken = default) =>
+        service.DistributeAsync(
+            request.AppId,
+            request.DistributedBy,
+            request.RecipientUnit,
+            request.Remarks);
+}
+
+public sealed class AcknowledgeAPPDistributionHandler(IAPPService service)
+    : IRequestHandler<AcknowledgeAPPDistributionCommand, APPDetailDto>
+{
+    public Task<APPDetailDto> Handle(
+        AcknowledgeAPPDistributionCommand request,
+        CancellationToken cancellationToken = default) =>
+        service.AcknowledgeDistributionAsync(
+            request.DistributionId,
+            request.AcknowledgedBy);
 }

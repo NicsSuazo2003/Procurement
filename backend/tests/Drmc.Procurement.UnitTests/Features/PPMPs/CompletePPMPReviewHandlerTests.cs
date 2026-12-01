@@ -106,6 +106,107 @@ public sealed class CompletePPMPReviewHandlerTests
         Assert.Equal(0, repository.SaveCount);
     }
 
+    [Fact]
+    public async Task Reconcile_PBDCApprovalRecordsWFPAndMovesPPMPToApprovedStatus()
+    {
+        var ppmp = new PPMP
+        {
+            PPMPId = 9,
+            Status = "Reviewed",
+            EstimatedBudget = 1250
+        };
+        var repository = new FakePPMPRepository { PPMP = ppmp };
+        var readRepository = new FakeReadRepository
+        {
+            Details = new PPMPDetailDto { PPMPId = 9, Status = "Approved by PBDC" }
+        };
+        var handler = new ReconcilePPMPWithPBDCHandler(
+            repository,
+            new FakeReferenceRepository { HasPbdcRole = true, IsProcurementStaff = false },
+            readRepository);
+
+        var result = await handler.Handle(new ReconcilePPMPWithPBDCCommand(
+            9,
+            new ReconcilePPMPWithPBDCRequest
+            {
+                PPMPNumber = "PPMP-2027-01",
+                PlanType = "Final",
+                PBDCRecordNumber = "PBDC-17",
+                ApprovedWFPBudget = 1250,
+                PBDCStatus = "Approved",
+                Remarks = "Matched with WFP"
+            },
+            ReconciledBy: 22));
+
+        Assert.Equal("Approved", ppmp.PBDCStatus);
+        Assert.Equal("Approved by PBDC", ppmp.Status);
+        Assert.Equal("PPMP-2027-01", ppmp.PPMPNumber);
+        Assert.Equal("Final", ppmp.PlanType);
+        Assert.Equal(1250, ppmp.ApprovedWFPBudget);
+        Assert.NotNull(ppmp.PBDCReviewedAt);
+        Assert.NotNull(ppmp.PBDCApprovedAt);
+        Assert.Equal(1, repository.SaveCount);
+        Assert.Equal(9, readRepository.RequestedId);
+        Assert.Equal("Approved by PBDC", result.Status);
+    }
+
+    [Fact]
+    public async Task Reconcile_RejectsUserWithoutPBDCOrProcurementRole()
+    {
+        var repository = new FakePPMPRepository
+        {
+            PPMP = new PPMP { PPMPId = 9, Status = "Reviewed" }
+        };
+        var handler = new ReconcilePPMPWithPBDCHandler(
+            repository,
+            new FakeReferenceRepository { IsProcurementStaff = false },
+            new FakeReadRepository());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.Handle(new ReconcilePPMPWithPBDCCommand(
+                9,
+                new ReconcilePPMPWithPBDCRequest(),
+                ReconciledBy: 22)));
+
+        Assert.Equal(
+            "Only PBDC or Procurement Staff can reconcile a PPMP with the WFP.",
+            exception.Message);
+        Assert.Equal(0, repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task Reconcile_RejectsApprovedWFPBudgetThatDoesNotMatchPPMP()
+    {
+        var repository = new FakePPMPRepository
+        {
+            PPMP = new PPMP
+            {
+                PPMPId = 9,
+                Status = "Reviewed",
+                EstimatedBudget = 100
+            }
+        };
+        var handler = new ReconcilePPMPWithPBDCHandler(
+            repository,
+            new FakeReferenceRepository { IsProcurementStaff = true },
+            new FakeReadRepository());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.Handle(new ReconcilePPMPWithPBDCCommand(
+                9,
+                new ReconcilePPMPWithPBDCRequest
+                {
+                    PBDCStatus = "Approved",
+                    ApprovedWFPBudget = 125
+                },
+                ReconciledBy: 22)));
+
+        Assert.Equal(
+            "The approved WFP budget must match the PPMP estimated budget.",
+            exception.Message);
+        Assert.Equal(0, repository.SaveCount);
+    }
+
     private sealed class FakePPMPRepository : IPPMPRepository
     {
         public PPMP? PPMP { get; init; }
@@ -135,6 +236,7 @@ public sealed class CompletePPMPReviewHandlerTests
     {
         public User? Reviewer { get; init; } = new() { UserId = 22, IsActive = true };
         public bool IsProcurementStaff { get; init; } = true;
+        public bool HasPbdcRole { get; init; }
         public int RequestedUserId { get; private set; }
         public CancellationToken CancellationToken { get; private set; }
 
@@ -149,6 +251,12 @@ public sealed class CompletePPMPReviewHandlerTests
         {
             CancellationToken = cancellationToken;
             return Task.FromResult(IsProcurementStaff);
+        }
+
+        public Task<bool> HasActiveRoleAsync(int userId, string roleName, CancellationToken cancellationToken = default)
+        {
+            CancellationToken = cancellationToken;
+            return Task.FromResult(HasPbdcRole && roleName == "PBDC");
         }
 
         public Task<IReadOnlyDictionary<int, DepartmentSection>> GetActiveDepartmentSectionsAsync(int departmentId, IReadOnlyCollection<int> sectionIds, CancellationToken cancellationToken = default) =>

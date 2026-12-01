@@ -35,6 +35,13 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("APPType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("Indicative");
+
                     b.Property<DateTime?>("ApprovedAt")
                         .HasColumnType("datetime2");
 
@@ -62,6 +69,10 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Property<int?>("RecommendedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("RevisedReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<int>("RevisionNo")
                         .HasColumnType("int");
 
@@ -86,6 +97,46 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.HasIndex("RecommendedByUserId");
 
                     b.ToTable("APPs", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPApproval", b =>
+                {
+                    b.Property<int>("APPApprovalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("APPApprovalId"));
+
+                    b.Property<int>("APPId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ActedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("ApprovalStage")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("ApprovedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("APPApprovalId");
+
+                    b.HasIndex("APPId");
+
+                    b.HasIndex("ApprovedBy");
+
+                    b.ToTable("APPApprovals", (string)null);
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPCategory", b =>
@@ -114,6 +165,49 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("APPCategories", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPDistribution", b =>
+                {
+                    b.Property<int>("APPDistributionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("APPDistributionId"));
+
+                    b.Property<int>("APPId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("AcknowledgedBy")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DistributedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DistributedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RecipientUnit")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("APPDistributionId");
+
+                    b.HasIndex("APPId");
+
+                    b.HasIndex("AcknowledgedBy");
+
+                    b.HasIndex("DistributedBy");
+
+                    b.ToTable("APPDistributions", (string)null);
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPItem", b =>
@@ -1028,6 +1122,10 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PPMPId"));
 
+                    b.Property<decimal?>("ApprovedWFPBudget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -1041,6 +1139,31 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<DateTime?>("PBDCApprovedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PBDCRecordNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PBDCRemarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("PBDCReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PBDCStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("Not Submitted");
+
+                    b.Property<string>("PPMPNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("PPMPReference")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1052,6 +1175,13 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("Initial");
+
+                    b.Property<string>("PlanType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Indicative");
 
                     b.Property<int>("PlanningYearId")
                         .HasColumnType("int");
@@ -1339,6 +1469,25 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("RecommendedByUser");
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPApproval", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.APP.APP", "APP")
+                        .WithMany("Approvals")
+                        .HasForeignKey("APPId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Approver")
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("APP");
+
+                    b.Navigation("Approver");
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPCategory", b =>
                 {
                     b.HasOne("Drmc.Procurement.Domain.Entities.APP.APP", "APP")
@@ -1356,6 +1505,32 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("APP");
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPDistribution", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.APP.APP", "APP")
+                        .WithMany("Distributions")
+                        .HasForeignKey("APPId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Acknowledger")
+                        .WithMany()
+                        .HasForeignKey("AcknowledgedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Distributor")
+                        .WithMany()
+                        .HasForeignKey("DistributedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("APP");
+
+                    b.Navigation("Acknowledger");
+
+                    b.Navigation("Distributor");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPItem", b =>
@@ -1704,7 +1879,11 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APP", b =>
                 {
+                    b.Navigation("Approvals");
+
                     b.Navigation("Categories");
+
+                    b.Navigation("Distributions");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPCategory", b =>

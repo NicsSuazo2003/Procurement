@@ -4,6 +4,8 @@ public class PPMPDto
 {
     public int PPMPId { get; set; }
     public string PPMPReference { get; set; } = string.Empty;
+    public string? PPMPNumber { get; set; }
+    public string PlanType { get; set; } = "Indicative";
     public string PPMPType { get; set; } = string.Empty;
 
     public int DepartmentId { get; set; }
@@ -17,6 +19,9 @@ public class PPMPDto
 
     public string Status { get; set; } = string.Empty;
     public decimal EstimatedBudget { get; set; }
+    public decimal? ApprovedWFPBudget { get; set; }
+    public string PBDCStatus { get; set; } = "Not Submitted";
+    public string? PBDCRecordNumber { get; set; }
 
     public DateTime CreatedAt { get; set; }
     public DateTime? SubmittedAt { get; set; }

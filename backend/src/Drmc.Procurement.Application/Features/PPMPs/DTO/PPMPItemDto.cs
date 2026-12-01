@@ -29,14 +29,6 @@ public class PPMPItemDto
     public string ProjectType { get; set; } = string.Empty;
 
     public bool PreProcurementConference { get; set; }
-    public string? RecommendedProcurementMode { get; set; }
-    public string? PreProcurementConferenceMonth { get; set; }
-    public string? ProcurementStartMonth { get; set; }
-    public string? ProcurementEndMonth { get; set; }
-    public string? ExpectedDeliveryPeriod { get; set; }
-    public string? FundSource { get; set; }
-    public string? SupportingDocuments { get; set; }
-    public string? Remarks { get; set; }
 
     public string RecommendedModeOfProcurement { get; set; } = string.Empty;
 

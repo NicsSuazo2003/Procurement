@@ -234,6 +234,12 @@ public sealed class ApprovePPMPHandlerTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        public Task<bool> HasActiveRoleAsync(
+            int userId,
+            string roleName,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
         public Task<IReadOnlyDictionary<int, Drmc.Procurement.Domain.Entities.Organization.DepartmentSection>>
             GetActiveDepartmentSectionsAsync(
                 int departmentId,

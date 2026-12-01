@@ -275,6 +275,7 @@ public sealed class UpdatePPMPHandlerTests
         public Task<User?> GetActiveUserAsync(int userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<User?>(new User { UserId = userId, IsActive = true });
         public Task<bool> IsActiveProcurementStaffAsync(int userId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> HasActiveRoleAsync(int userId, string roleName, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<Department?> GetActiveDepartmentAsync(int departmentId, CancellationToken cancellationToken = default) => Task.FromResult<Department?>(null);
         public Task<PlanningYear?> GetPlanningYearAsync(int planningYearId, CancellationToken cancellationToken = default) => Task.FromResult<PlanningYear?>(null);
         public Task<bool> HasInitialPPMPAsync(int departmentId, int planningYearId, CancellationToken cancellationToken = default) => Task.FromResult(false);

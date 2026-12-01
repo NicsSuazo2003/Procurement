@@ -46,6 +46,8 @@ export interface CreatePPMPSectionAllocationRequest {
 export interface PPMPListApi {
   ppmpId: number
   ppmpReference: string
+  ppmpNumber: string | null
+  planType: 'Indicative' | 'Final'
   ppmpType: PPMPSubmissionType
   departmentId: number
   departmentName: string
@@ -55,6 +57,9 @@ export interface PPMPListApi {
   createdByName: string
   status: string
   estimatedBudget: number
+  approvedWFPBudget: number | null
+  pbdcStatus: string
+  pbdcRecordNumber: string | null
   createdAt: string
   submittedAt: string | null
   updatedAt: string | null
@@ -103,6 +108,9 @@ export interface PPMPItemApi {
 
 export interface PPMPDetailApi extends PPMPListApi {
   createdByPosition: string | null
+  pbdcReviewedAt: string | null
+  pbdcApprovedAt: string | null
+  pbdcRemarks: string | null
   items: PPMPItemApi[]
 }
 

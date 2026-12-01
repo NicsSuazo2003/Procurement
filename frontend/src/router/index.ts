@@ -16,6 +16,7 @@ import UnitHeadApprovalQueueView from '@/features/ppmp-app/views/UnitHeadApprova
 import ManagePreferredCategoriesView from '@/features/ppmp-app/views/ManagePreferredCategoriesView.vue'
 import MyTeamsView from '@/features/ppmp-app/views/MyTeamsView.vue'
 import APPManagementView from '@/features/app-planning/views/APPManagementView.vue'
+import PlanningLifecycleView from '@/features/planning-lifecycle/views/PlanningLifecycleView.vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -106,6 +107,25 @@ const router = createRouter({
           component: APPManagementView,
           meta: {
             roles: ['Procurement Staff', 'System Administrator'],
+          },
+        },
+        {
+          path: 'planning-lifecycle',
+          name: 'planning-lifecycle',
+          component: PlanningLifecycleView,
+          meta: {
+            roles: [
+              'PBDC',
+              'Procurement Staff',
+              'System Administrator',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'Head of the Procuring Entity',
+              'BAC',
+              'Medical Center Chief',
+              'End-user',
+              'Unit Head',
+            ],
           },
         },
         {

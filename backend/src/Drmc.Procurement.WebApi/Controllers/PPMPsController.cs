@@ -15,7 +15,10 @@ public class PPMPsController(IDispatcher dispatcher) : ControllerBase
 {
     private int? GetUserId() => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
     private int? GetDepartmentId() => int.TryParse(User.FindFirstValue("department_id"), out var id) ? id : null;
-    private bool CanViewAllDepartments() => User.IsInRole("Procurement Staff") || User.IsInRole("System Administrator");
+    private bool CanViewAllDepartments() =>
+        User.IsInRole("Procurement Staff") ||
+        User.IsInRole("System Administrator") ||
+        User.IsInRole("PBDC");
 
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] int page = 1, [FromQuery] int pageSize = 25, [FromQuery] string[]? status = null, [FromQuery] int? planningYear = null)
@@ -116,5 +119,25 @@ public class PPMPsController(IDispatcher dispatcher) : ControllerBase
         if (!userId.HasValue) return Forbid();
         try { return Ok(await dispatcher.Send(new UpdatePPMPCommand(id, request, userId.Value), HttpContext.RequestAborted)); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpPatch("{id:int}/pbdc-reconciliation")]
+    [Authorize(Roles = "PBDC,Procurement Staff")]
+    public async Task<IActionResult> ReconcileWithPBDC(
+        int id,
+        [FromBody] ReconcilePPMPWithPBDCRequest request)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue) return Forbid();
+        try
+        {
+            return Ok(await dispatcher.Send(
+                new ReconcilePPMPWithPBDCCommand(id, request, userId.Value),
+                HttpContext.RequestAborted));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 }

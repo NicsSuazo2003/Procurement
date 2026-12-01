@@ -44,7 +44,9 @@ const apps = ref<APPListRecord[]>([])
 const planningYears = ref<PlanningYearDto[]>([])
 const planningYearCategories = ref<PlanningYearCategoryDto[]>([])
 const app = ref<APPDetail | null>(null)
-const reviewedPPMPCounts = ref<Record<number, number>>({})
+const pbdcApprovedPPMPCounts = ref<Record<number, number>>({})
+const eligiblePPMPCounts = ref<Record<number, number>>({})
+const selectedAPPType = ref<'Indicative' | 'Final'>('Indicative')
 
 const isLoading = ref(true)
 const isGenerating = ref(false)
@@ -68,13 +70,16 @@ const pendingConfirmAction = ref<{
 
 const isProcurementStaff = computed(() => authStore.hasRole('Procurement Staff'))
 const isAPPPreparer = computed(() =>
-  authStore.hasRole('Bids and Awards Committee Secretariat'),
+  authStore.hasAnyRole([
+    'Bids and Awards Committee Secretariat',
+    'Procurement Staff',
+  ]),
 )
 const isAPPRecommender = computed(() =>
-  authStore.hasRole('Bids and Awards Committee Chairperson'),
+  authStore.hasAnyRole(['Bids and Awards Committee Chairperson', 'BAC']),
 )
 const isAPPApprover = computed(() =>
-  authStore.hasRole('Head of the Procuring Entity'),
+  authStore.hasAnyRole(['Head of the Procuring Entity', 'Medical Center Chief']),
 )
 const appId = computed(() => Number(route.params.id))
 const isDetailView = computed(() => route.params.id !== undefined)
@@ -84,8 +89,22 @@ const categoryNames = computed(() => new Map(
 ))
 
 const appByYearId = computed(() => new Map(
-  apps.value.map(record => [record.planningYearId, record]),
+  [...apps.value]
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    .map(record => [record.planningYearId, record]),
 ))
+
+function hasAPPType(yearId: number, appType: 'Indicative' | 'Final'): boolean {
+  return apps.value.some(
+    record => record.planningYearId === yearId && record.appType === appType,
+  )
+}
+
+function getAvailablePPMPCount(yearId: number): number {
+  return selectedAPPType.value === 'Final'
+    ? eligiblePPMPCounts.value[yearId] ?? 0
+    : pbdcApprovedPPMPCounts.value[yearId] ?? 0
+}
 
 const totalConsolidatedItems = computed(() =>
   app.value?.categories.reduce((total, category) => total + category.items.length, 0) ?? 0,
@@ -320,20 +339,33 @@ async function loadList(): Promise<void> {
     appApiService.getAll(),
     masterDataApiService.getPlanningYears(),
   ])
-  const reviewedCounts = await Promise.all(
+  const ppmpCounts = await Promise.all(
     loadedYears.map(async year => {
-      const response = await ppmpApiService.getPaged({
-        page: 1,
-        pageSize: 1,
-        status: 'Reviewed',
-        planningYear: year.year,
-      })
-      return [year.planningYearId, response.totalCount] as const
+      const [approved, eligible] = await Promise.all([
+        ppmpApiService.getPaged({
+          page: 1,
+          pageSize: 1,
+          status: 'Approved by PBDC',
+          planningYear: year.year,
+        }),
+        ppmpApiService.getPaged({
+          page: 1,
+          pageSize: 1,
+          status: ['Approved by PBDC', 'Included in APP'],
+          planningYear: year.year,
+        }),
+      ])
+      return [year.planningYearId, approved.totalCount, eligible.totalCount] as const
     }),
   )
   apps.value = loadedApps
   planningYears.value = loadedYears
-  reviewedPPMPCounts.value = Object.fromEntries(reviewedCounts)
+  pbdcApprovedPPMPCounts.value = Object.fromEntries(
+    ppmpCounts.map(([yearId, approvedCount]) => [yearId, approvedCount]),
+  )
+  eligiblePPMPCounts.value = Object.fromEntries(
+    ppmpCounts.map(([yearId, , eligibleCount]) => [yearId, eligibleCount]),
+  )
 }
 
 async function loadDetail(): Promise<void> {
@@ -351,21 +383,31 @@ async function loadDetail(): Promise<void> {
     throw new Error('The APP planning year could not be found.')
   }
 
-  const [loadedCategories, reviewedPPMPs] = await Promise.all([
+  const [loadedCategories, approvedPPMPs, eligiblePPMPs] = await Promise.all([
     masterDataApiService.getPlanningYearCategories(loadedApp.planningYearId),
     ppmpApiService.getPaged({
       page: 1,
       pageSize: 1,
-      status: 'Reviewed',
+      status: 'Approved by PBDC',
+      planningYear: planningYear.year,
+    }),
+    ppmpApiService.getPaged({
+      page: 1,
+      pageSize: 1,
+      status: ['Approved by PBDC', 'Included in APP'],
       planningYear: planningYear.year,
     }),
   ])
   app.value = loadedApp
   planningYears.value = loadedYears
   planningYearCategories.value = loadedCategories
-  reviewedPPMPCounts.value = {
-    ...reviewedPPMPCounts.value,
-    [loadedApp.planningYearId]: reviewedPPMPs.totalCount,
+  pbdcApprovedPPMPCounts.value = {
+    ...pbdcApprovedPPMPCounts.value,
+    [loadedApp.planningYearId]: approvedPPMPs.totalCount,
+  }
+  eligiblePPMPCounts.value = {
+    ...eligiblePPMPCounts.value,
+    [loadedApp.planningYearId]: eligiblePPMPs.totalCount,
   }
 }
 
@@ -422,15 +464,17 @@ async function confirmPendingAction(): Promise<void> {
   await action()
 }
 
-function generateIndicativeAPP(year: PlanningYearDto): void {
+function generateAPP(year: PlanningYearDto, appType: 'Indicative' | 'Final'): void {
   if (!isProcurementStaff.value || isGenerating.value) return
 
-  const reviewedCount = reviewedPPMPCounts.value[year.planningYearId] ?? 0
-  if (reviewedCount === 0) return
+  const reviewedCount = appType === 'Final'
+    ? eligiblePPMPCounts.value[year.planningYearId] ?? 0
+    : pbdcApprovedPPMPCounts.value[year.planningYearId] ?? 0
+  if (reviewedCount === 0 || hasAPPType(year.planningYearId, appType)) return
 
   requestConfirmation(
-    `Generate FY ${year.year} Indicative APP`,
-    `Consolidate ${reviewedCount} reviewed PPMP(s) into the FY ${year.year} Indicative APP? Those PPMPs will automatically be marked as Included in APP.`,
+    `Generate FY ${year.year} ${appType} APP`,
+    `Consolidate ${reviewedCount} PBDC-approved PPMP(s) into the FY ${year.year} ${appType} APP?`,
     'Generate Draft APP',
     async () => {
       isGenerating.value = true
@@ -438,15 +482,15 @@ function generateIndicativeAPP(year: PlanningYearDto): void {
       successMessage.value = ''
 
       try {
-        const result = await appApiService.generate(year.planningYearId)
+        const result = await appApiService.generate(year.planningYearId, appType)
         await router.push({ name: 'app-detail', params: { id: result.appId } })
         successMessage.value =
-          `Indicative APP ${year.year} was generated from ${result.includedPPMPCount} reviewed PPMP(s).`
+          `${appType} APP ${year.year} was generated from ${result.includedPPMPCount} PPMP(s).`
       } catch (error) {
-        console.error('Unable to generate Indicative APP:', error)
+        console.error(`Unable to generate ${appType} APP:`, error)
         errorMessage.value = error instanceof Error
           ? error.message
-          : 'Unable to generate the Indicative APP.'
+          : `Unable to generate the ${appType} APP.`
       } finally {
         isGenerating.value = false
       }
@@ -461,13 +505,13 @@ function addReviewedPPMPs(): void {
   }
 
   const currentAppId = app.value.appId
-  const reviewedCount = reviewedPPMPCounts.value[app.value.planningYearId] ?? 0
+  const reviewedCount = pbdcApprovedPPMPCounts.value[app.value.planningYearId] ?? 0
   if (reviewedCount === 0) return
 
   requestConfirmation(
-    'Add Subsequently Reviewed PPMPs',
-    `Consolidate all ${reviewedCount} newly reviewed PPMP(s) into this Indicative APP? Those PPMPs will be marked as Included in APP.`,
-    'Add Reviewed PPMPs',
+    'Add Subsequently Approved PPMPs',
+    `    Consolidate all ${reviewedCount} newly PBDC-approved PPMP(s) into this APP? Those PPMPs will be marked as Included in APP.`,
+    'Add PPMPs',
     async () => {
       isAddingReviewedPPMPs.value = true
       errorMessage.value = ''
@@ -476,13 +520,13 @@ function addReviewedPPMPs(): void {
       try {
         const result = await appApiService.addReviewedPPMPs(currentAppId)
         successMessage.value =
-          `Added ${result.includedPPMPCount} reviewed PPMP(s) to this Indicative APP.`
+          `Added ${result.includedPPMPCount} PBDC-approved PPMP(s) to this APP.`
         await loadDetail()
       } catch (error) {
-        console.error('Unable to add reviewed PPMPs to APP:', error)
+        console.error('Unable to add PBDC-approved PPMPs to APP:', error)
         errorMessage.value = error instanceof Error
           ? error.message
-          : 'Unable to add reviewed PPMPs to this APP.'
+          : 'Unable to add PBDC-approved PPMPs to this APP.'
       } finally {
         isAddingReviewedPPMPs.value = false
       }
@@ -566,10 +610,10 @@ function recordAPPApproval(action: APPApprovalAction): void {
 
           <div>
             <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-              {{ isDetailView ? (app?.appReference || 'Indicative APP Draft') : 'Annual Procurement Plans' }}
+              {{ isDetailView ? (app?.appReference || 'APP Draft') : 'Annual Procurement Plans' }}
             </h1>
             <p class="mt-0.5 text-sm text-slate-500">
-              Consolidate Procurement-reviewed PPMPs into an Indicative Annual Procurement Plan.
+              Reconcile PPMPs with the WFP, then consolidate approved requests into the APP.
             </p>
           </div>
         </div>
@@ -629,16 +673,25 @@ function recordAPPApproval(action: APPApprovalAction): void {
       <div class="flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 p-4 text-sm text-blue-900">
         <Info :size="18" class="mt-0.5 shrink-0 text-blue-600" />
         <p>
-          This phase creates <strong>Indicative APP drafts</strong> and records the required Prepared, Recommended, and Approved sign-offs. Budget review, publication, and APP revisions are not included yet.
+          Create Indicative and Final APPs from PPMPs approved by PBDC. The current APP follows Prepared → Recommended → Approved sign-offs.
         </p>
       </div>
 
       <section class="drmc-card overflow-hidden">
         <div class="border-b border-slate-200/80 bg-slate-50/50 px-5 py-4">
           <h2 class="text-base font-semibold text-slate-900">APPs by Planning Year</h2>
-          <p class="mt-0.5 text-xs text-slate-500">
-            Generate a draft from PPMPs that Procurement has marked Reviewed.
-          </p>
+          <div class="mt-1 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs text-slate-500">
+              Generate from PPMPs approved by PBDC and matched to the WFP.
+            </p>
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-600">
+              APP version
+              <select v-model="selectedAPPType" class="rounded border border-slate-300 bg-white px-2 py-1">
+                <option value="Indicative">Indicative</option>
+                <option value="Final">Final</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         <div v-if="planningYears.length === 0" class="p-12 text-center">
@@ -679,6 +732,9 @@ function recordAPPApproval(action: APPApprovalAction): void {
                     >
                       {{ appByYearId.get(year.planningYearId)?.appReference }}
                     </RouterLink>
+                    <span class="ml-2 text-xs font-normal text-slate-500">
+                      {{ appByYearId.get(year.planningYearId)?.appType }}
+                    </span>
                   </td>
                   <td class="whitespace-nowrap px-5 py-4">
                     <span
@@ -711,34 +767,43 @@ function recordAPPApproval(action: APPApprovalAction): void {
                       class="drmc-btn-secondary px-3 py-1.5 text-xs"
                     >
                       <Eye :size="14" />
-                      View Draft
+                      View {{ appByYearId.get(year.planningYearId)?.appType }} APP
                     </RouterLink>
+                    <button
+                      v-if="isProcurementStaff && !hasAPPType(year.planningYearId, selectedAPPType)"
+                      type="button"
+                      :disabled="isGenerating || getAvailablePPMPCount(year.planningYearId) === 0"
+                      class="drmc-btn-primary ml-2 px-3 py-1.5 text-xs"
+                      @click="generateAPP(year, selectedAPPType)"
+                    >
+                      Generate {{ selectedAPPType }}
+                    </button>
                   </td>
                 </template>
 
                 <template v-else>
                   <td colspan="4" class="px-5 py-4 text-xs text-slate-500">
-                    No Indicative APP generated ·
+                    No {{ selectedAPPType }} APP generated ·
                     <span class="font-semibold text-slate-700 tabular-nums">
-                      {{ reviewedPPMPCounts[year.planningYearId] ?? 0 }}
+                      {{ getAvailablePPMPCount(year.planningYearId) }}
                     </span>
-                    reviewed PPMP(s) ready.
+                    PBDC-approved PPMP(s) ready.
                   </td>
                   <td class="whitespace-nowrap px-5 py-4 text-right">
                     <button
                       v-if="isProcurementStaff"
                       type="button"
-                      :disabled="isGenerating || (reviewedPPMPCounts[year.planningYearId] ?? 0) === 0"
+                      :disabled="isGenerating || getAvailablePPMPCount(year.planningYearId) === 0"
                       class="drmc-btn-primary px-3 py-1.5 text-xs"
-                      @click="generateIndicativeAPP(year)"
+                      @click="generateAPP(year, selectedAPPType)"
                     >
                       <Plus :size="14" />
                       {{
                         isGenerating
                           ? 'Generating...'
-                          : reviewedPPMPCounts[year.planningYearId] === 0
-                            ? 'No reviewed PPMPs'
-                            : 'Generate Draft'
+                          : getAvailablePPMPCount(year.planningYearId) === 0
+                            ? 'No PBDC-approved PPMPs'
+                            : `Generate ${selectedAPPType} Draft`
                       }}
                     </button>
                     <span v-else class="text-xs text-slate-400">Procurement Staff only</span>
@@ -756,7 +821,7 @@ function recordAPPApproval(action: APPApprovalAction): void {
       <div class="flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 p-4 text-sm text-blue-900">
         <Info :size="18" class="mt-0.5 shrink-0 text-blue-600" />
         <p>
-          <strong>Indicative APP.</strong> The sign-off sequence is Prepared → Recommended → Approved. PPMP additions stop once it is prepared; budget review and publication remain outside this phase.
+          <strong>{{ app.appType }} APP.</strong> The sign-off sequence is Prepared → Recommended → Approved. PPMP additions stop once it is prepared.
         </p>
       </div>
 
@@ -869,17 +934,17 @@ function recordAPPApproval(action: APPApprovalAction): void {
 
       <!-- SUBSEQUENTLY REVIEWED PPMPS CALLOUT / ACTION BAR -->
       <div
-        v-if="isProcurementStaff && app.status === 'Draft' && (reviewedPPMPCounts[app.planningYearId] ?? 0) > 0"
+        v-if="isProcurementStaff && app.status === 'Draft' && (pbdcApprovedPPMPCounts[app.planningYearId] ?? 0) > 0"
         class="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 sm:flex-row sm:items-center"
       >
         <div class="flex items-start gap-2.5">
           <Layers :size="18" class="mt-0.5 shrink-0 text-amber-700" />
           <div>
             <p class="text-sm font-semibold text-amber-950">
-              {{ reviewedPPMPCounts[app.planningYearId] }} newly reviewed PPMP(s) available for FY {{ getPlanningYear(app.planningYearId) }}
+              {{ pbdcApprovedPPMPCounts[app.planningYearId] }} newly PBDC-approved PPMP(s) available for FY {{ getPlanningYear(app.planningYearId) }}
             </p>
             <p class="text-xs text-amber-800">
-              Consolidate them into this Indicative APP draft so all reviewed submissions are included.
+              Consolidate them into this {{ app.appType }} APP draft.
             </p>
           </div>
         </div>
@@ -894,7 +959,7 @@ function recordAPPApproval(action: APPApprovalAction): void {
           {{
             isAddingReviewedPPMPs
               ? 'Consolidating...'
-              : `Add Reviewed PPMPs (${reviewedPPMPCounts[app.planningYearId]})`
+              : `Add PPMPs (${pbdcApprovedPPMPCounts[app.planningYearId]})`
           }}
         </button>
       </div>

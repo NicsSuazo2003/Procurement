@@ -347,6 +347,12 @@ public sealed class CreatePPMPHandlerTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        public Task<bool> HasActiveRoleAsync(
+            int userId,
+            string roleName,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
         public Task<IReadOnlyCollection<int>> GetActiveCategoryIdsAsync(
             int planningYearId,
             IReadOnlyCollection<int> categoryIds,

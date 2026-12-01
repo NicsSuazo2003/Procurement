@@ -9,3 +9,7 @@ public sealed record ApprovePPMPCommand(int Id, ApprovePPMPRequest Request, int 
 public sealed record StartPPMPReviewCommand(int Id) : ICommand<PPMPDetailDto>;
 public sealed record CompletePPMPReviewCommand(int Id, int ReviewedBy) : ICommand<PPMPDetailDto>;
 public sealed record UpdatePPMPCommand(int Id, UpdatePPMPRequest Request, int ChangedBy) : ICommand<PPMPDetailDto>;
+public sealed record ReconcilePPMPWithPBDCCommand(
+    int Id,
+    ReconcilePPMPWithPBDCRequest Request,
+    int ReconciledBy) : ICommand<PPMPDetailDto>;

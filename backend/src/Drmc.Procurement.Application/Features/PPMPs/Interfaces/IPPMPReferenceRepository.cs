@@ -22,6 +22,11 @@ public interface IPPMPReferenceRepository
         int userId,
         CancellationToken cancellationToken = default);
 
+    Task<bool> HasActiveRoleAsync(
+        int userId,
+        string roleName,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyCollection<int>> GetActiveCategoryIdsAsync(
         int planningYearId,
         IReadOnlyCollection<int> categoryIds,

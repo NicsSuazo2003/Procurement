@@ -15,10 +15,16 @@ export const appApiService = {
     return apiRequest<APPDetail>(`/APPs/${id}`)
   },
 
-  generate(planningYearId: number): Promise<GenerateAPPResult> {
-    return apiRequest<GenerateAPPResult>(`/APPs/generate/${planningYearId}`, {
+  generate(
+    planningYearId: number,
+    appType: 'Indicative' | 'Final' = 'Indicative',
+  ): Promise<GenerateAPPResult> {
+    return apiRequest<GenerateAPPResult>(
+      `/APPs/generate/${planningYearId}?appType=${appType}`,
+      {
       method: 'POST',
-    })
+      },
+    )
   },
 
   addReviewedPPMPs(id: number): Promise<GenerateAPPResult> {

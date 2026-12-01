@@ -60,6 +60,18 @@ public sealed class PPMPReferenceRepository(ApplicationDbContext context) : IPPM
                         user.UserRoles.Any(userRole => userRole.Role.RoleName == "Procurement Staff"),
                 cancellationToken);
 
+    public Task<bool> HasActiveRoleAsync(
+        int userId,
+        string roleName,
+        CancellationToken cancellationToken = default) =>
+        context.Users
+            .AsNoTracking()
+            .AnyAsync(
+                user => user.UserId == userId &&
+                        user.IsActive &&
+                        user.UserRoles.Any(userRole => userRole.Role.RoleName == roleName),
+                cancellationToken);
+
     public async Task<IReadOnlyCollection<int>> GetActiveCategoryIdsAsync(
         int planningYearId,
         IReadOnlyCollection<int> categoryIds,

@@ -16,8 +16,14 @@ public class PPMPConfiguration : IEntityTypeConfiguration<PPMP>
             .HasMaxLength(50)
             .IsRequired();
         builder.Property(p => p.PPMPNumber).HasMaxLength(100);
-        builder.Property(p => p.PlanType).HasMaxLength(20).IsRequired();
-        builder.Property(p => p.PBDCStatus).HasMaxLength(30).IsRequired();
+        builder.Property(p => p.PlanType)
+            .HasMaxLength(20)
+            .HasDefaultValue("Indicative")
+            .IsRequired();
+        builder.Property(p => p.PBDCStatus)
+            .HasMaxLength(30)
+            .HasDefaultValue("Not Submitted")
+            .IsRequired();
         builder.Property(p => p.PBDCRecordNumber).HasMaxLength(100);
         builder.Property(p => p.PBDCRemarks).HasMaxLength(2000);
         builder.Property(p => p.ApprovedWFPBudget).HasPrecision(18, 2);
