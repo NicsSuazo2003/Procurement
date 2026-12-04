@@ -2,6 +2,7 @@ using Drmc.Procurement.Application.Common.Messaging;
 using Drmc.Procurement.Application.Features.DepartmentSections.Commands;
 using Drmc.Procurement.Application.Features.DepartmentSections.DTO;
 using Drmc.Procurement.Application.Features.DepartmentSections.Queries;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Drmc.Procurement.WebApi.Controllers;
@@ -10,17 +11,40 @@ namespace Drmc.Procurement.WebApi.Controllers;
 [Route("api/[controller]")]
 public class DepartmentSectionsController(IDispatcher dispatcher) : ControllerBase
 {
+    private int? GetSectionId() =>
+        int.TryParse(User.FindFirstValue("section_id"), out var id) ? id : null;
+
+    private int? GetDepartmentId() =>
+        int.TryParse(User.FindFirstValue("department_id"), out var id) ? id : null;
+
     [HttpGet]
     public async Task<ActionResult<List<DepartmentSectionDto>>> GetAll()
     {
         var sections = await dispatcher.Send(new GetAllDepartmentSectionsQuery(), HttpContext.RequestAborted);
+        var sectionId = GetSectionId();
+        if (sectionId.HasValue)
+        {
+            sections = sections.Where(section => section.SectionId == sectionId.Value).ToList();
+        }
+
         return Ok(sections);
     }
 
     [HttpGet("department/{departmentId:int}")]
     public async Task<ActionResult<List<DepartmentSectionDto>>> GetByDepartmentId(int departmentId)
     {
+        var sectionId = GetSectionId();
+        if (sectionId.HasValue && GetDepartmentId() != departmentId)
+        {
+            return Forbid();
+        }
+
         var sections = await dispatcher.Send(new GetDepartmentSectionsByDepartmentQuery(departmentId), HttpContext.RequestAborted);
+        if (sectionId.HasValue)
+        {
+            sections = sections.Where(section => section.SectionId == sectionId.Value).ToList();
+        }
+
         return Ok(sections);
     }
 
@@ -29,6 +53,11 @@ public class DepartmentSectionsController(IDispatcher dispatcher) : ControllerBa
     {
         var section = await dispatcher.Send(new GetDepartmentSectionByIdQuery(id), HttpContext.RequestAborted);
         if (section is null) return NotFound(new { message = "Department section not found." });
+        if (GetSectionId() is int sectionId && section.SectionId != sectionId)
+        {
+            return Forbid();
+        }
+
         return Ok(section);
     }
 

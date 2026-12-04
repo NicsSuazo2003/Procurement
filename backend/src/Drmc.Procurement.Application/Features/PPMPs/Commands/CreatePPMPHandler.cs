@@ -57,6 +57,16 @@ public sealed class CreatePPMPHandler(
                 "The PPMP type must be Initial or Supplemental.");
         }
 
+        var rawPlanType = request.PlanType?.Trim();
+        var planType = string.IsNullOrWhiteSpace(rawPlanType)
+            ? "Indicative"
+            : string.Equals(rawPlanType, "Final", StringComparison.OrdinalIgnoreCase)
+                ? "Final"
+                : string.Equals(rawPlanType, "Indicative", StringComparison.OrdinalIgnoreCase)
+                    ? "Indicative"
+                    : throw new InvalidOperationException(
+                        "The PPMP plan type must be Indicative or Final.");
+
         var hasInitialPPMP = await referenceRepository.HasInitialPPMPAsync(
             request.DepartmentId,
             request.PlanningYearId,
@@ -156,20 +166,71 @@ public sealed class CreatePPMPHandler(
                 $"Sub-Unit ID {invalidSections[0]} does not exist, is inactive, or does not belong to the selected unit.");
         }
 
-        var submittedTeamIds = request.Items
-            .Where(item => item.TeamId.HasValue)
-            .Select(item => item.TeamId!.Value)
-            .Distinct()
-            .ToHashSet();
-        var validTeamIds = await referenceRepository.GetActiveTeamIdsForUserAsync(
-            command.CreatedBy,
-            request.DepartmentId,
-            submittedTeamIds,
-            cancellationToken);
-        if (submittedTeamIds.Except(validTeamIds).Any())
+        if (command.SectionId.HasValue &&
+            (submittedSectionIds.Count != 1 ||
+             !submittedSectionIds.Contains(command.SectionId.Value)))
         {
             throw new InvalidOperationException(
-                "One or more items belong to a team you are not assigned to.");
+                "Items must be allocated only to your assigned sub-unit.");
+        }
+
+        var teamAllocationsByItem = request.Items
+            .Select(GetTeamAllocations)
+            .ToArray();
+        if (command.SectionId.HasValue &&
+            teamAllocationsByItem.Any(allocations => allocations.Count == 0))
+        {
+            throw new InvalidOperationException(
+                "Each item must be assigned to at least one of your unit's teams.");
+        }
+
+        for (var index = 0; index < teamAllocationsByItem.Length; index++)
+        {
+            var allocations = teamAllocationsByItem[index];
+            if (allocations.GroupBy(allocation => allocation.TeamId).Any(group => group.Count() > 1))
+            {
+                throw new InvalidOperationException(
+                    $"Item '{request.Items[index].ItemDescription}' contains duplicate team allocations.");
+            }
+
+            if (allocations.Any(allocation =>
+                    allocation.Quantity <= 0 ||
+                    decimal.Round(allocation.Quantity, 2) != allocation.Quantity))
+            {
+                throw new InvalidOperationException(
+                    "Team allocation quantities must be positive and have no more than two decimal places.");
+            }
+
+            if (allocations.Count > 0 &&
+                allocations.Sum(allocation => allocation.Quantity) != request.Items[index].Quantity)
+            {
+                throw new InvalidOperationException(
+                    $"Team allocation quantities for '{request.Items[index].ItemDescription}' must equal its total quantity.");
+            }
+        }
+
+        var submittedTeamIds = teamAllocationsByItem
+            .SelectMany(allocations => allocations)
+            .Select(allocation => allocation.TeamId)
+            .Distinct()
+            .ToHashSet();
+
+        var validTeamIds = command.SectionId.HasValue
+            ? await referenceRepository.GetActiveTeamIdsForSectionAsync(
+                request.DepartmentId,
+                command.SectionId.Value,
+                submittedTeamIds,
+                cancellationToken)
+            : await referenceRepository.GetActiveTeamIdsForUserAsync(
+                command.CreatedBy,
+                request.DepartmentId,
+                submittedTeamIds,
+                cancellationToken);
+        if (submittedTeamIds.Except(validTeamIds).Any())
+        {
+            throw new InvalidOperationException(command.SectionId.HasValue
+                ? "One or more selected teams do not belong to your assigned unit."
+                : "One or more items belong to a team you are not assigned to.");
         }
 
         var ppmp = new PPMP
@@ -178,6 +239,8 @@ public sealed class CreatePPMPHandler(
             PPMPType = string.Equals(ppmpType, PPMPTypes.Initial, StringComparison.OrdinalIgnoreCase)
                 ? PPMPTypes.Initial
                 : PPMPTypes.Supplemental,
+            PlanType = planType,
+            IsAddendum = request.IsAddendum,
             DepartmentId = request.DepartmentId,
             PlanningYearId = request.PlanningYearId,
             CreatedBy = command.CreatedBy,
@@ -186,18 +249,22 @@ public sealed class CreatePPMPHandler(
             EstimatedBudget = 0
         };
 
-        foreach (var itemRequest in request.Items)
+        for (var index = 0; index < request.Items.Count; index++)
         {
-            var ppmpItem = BuildPPMPItem(itemRequest, catalogueItems);
+            var ppmpItem = BuildPPMPItem(
+                request.Items[index],
+                teamAllocationsByItem[index],
+                catalogueItems);
             ppmp.Items.Add(ppmpItem);
             ppmp.EstimatedBudget += ppmpItem.EstimatedBudget;
         }
 
         await ppmpRepository.SaveNewAsync(ppmp, cancellationToken);
 
-        var createdPPMP = await readRepository.GetByIdAsync(
+        var createdPPMP = await readRepository.GetByIdForSectionAsync(
             ppmp.PPMPId,
             command.DepartmentId,
+            command.SectionId,
             cancellationToken);
         if (createdPPMP == null)
         {
@@ -210,6 +277,7 @@ public sealed class CreatePPMPHandler(
 
     private static PPMPItem BuildPPMPItem(
         CreatePPMPItemRequest itemRequest,
+        IReadOnlyCollection<PPMPItemTeamAllocationRequest> teamAllocations,
         IReadOnlyDictionary<int, Item> catalogueItems)
     {
         if (decimal.Round(itemRequest.Quantity, 2) != itemRequest.Quantity ||
@@ -358,7 +426,7 @@ public sealed class CreatePPMPHandler(
         {
             ItemId = itemId,
             CategoryId = itemRequest.CategoryId,
-            TeamId = itemRequest.TeamId,
+            TeamId = teamAllocations.FirstOrDefault()?.TeamId ?? itemRequest.TeamId,
             ItemCode = itemCode,
             ItemDescription = itemDescription,
             ItemType = itemType,
@@ -388,8 +456,29 @@ public sealed class CreatePPMPHandler(
             });
         }
 
+        foreach (var allocation in teamAllocations)
+        {
+            ppmpItem.TeamAllocations.Add(new PPMPItemTeamAllocation
+            {
+                TeamId = allocation.TeamId,
+                Quantity = allocation.Quantity
+            });
+        }
+
         return ppmpItem;
     }
+
+    private static IReadOnlyCollection<PPMPItemTeamAllocationRequest> GetTeamAllocations(
+        CreatePPMPItemRequest request) =>
+        request.TeamAllocations.Count > 0
+            ? request.TeamAllocations
+            : request.TeamId.HasValue
+                ? [new PPMPItemTeamAllocationRequest
+                {
+                    TeamId = request.TeamId.Value,
+                    Quantity = request.Quantity
+                }]
+                : [];
 
     private static bool IsValidProcurementMonth(string? value)
     {

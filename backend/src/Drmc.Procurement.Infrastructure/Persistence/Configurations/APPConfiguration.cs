@@ -50,6 +50,11 @@ public class APPConfiguration : IEntityTypeConfiguration<APP>
             .HasForeignKey(a => a.PreparedByUserId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(a => a.CAORecommendedByUser)
+            .WithMany()
+            .HasForeignKey(a => a.CAORecommendedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne(a => a.RecommendedByUser)
             .WithMany()
             .HasForeignKey(a => a.RecommendedByUserId)

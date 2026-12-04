@@ -32,10 +32,26 @@ public class APPService : IAPPService
             PlanningYearId = app.PlanningYearId,
             APPReference = app.APPReference,
             Status = app.Status,
-            APPType = app.RevisedReason is null ? app.APPType : "Revised",
+            APPType = app.APPType == "Updated"
+                ? "Updated"
+                : (app.RevisedReason is null ? app.APPType : "Revised"),
             RevisionNo = app.RevisionNo,
             TotalEstimatedBudget = app.Categories.Sum(
                 category => category.TotalEstimatedBudget),
+            TotalEPABudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsEarlyProcurementActivity)
+                .Sum(i => i.EstimatedBudget),
+            TotalPSDBMCSEBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsPSDBMCSE)
+                .Sum(i => i.EstimatedBudget),
+            TotalMOOE = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.MOOE ?? 0m),
+            TotalCapitalOutlay = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.CapitalOutlay ?? 0m),
             CreatedAt = app.CreatedAt,
             CategoryCount = app.Categories.Count,
             ItemCount = app.Categories.Sum(
@@ -53,6 +69,7 @@ public class APPService : IAPPService
                         .ThenInclude(x => x.PPMPItem)
                             .ThenInclude(x => x.PPMP)
             .Include(x => x.PreparedByUser)
+            .Include(x => x.CAORecommendedByUser)
             .Include(x => x.RecommendedByUser)
             .Include(x => x.ApprovedByUser)
             .Include(x => x.Approvals)
@@ -371,9 +388,15 @@ public class APPService : IAPPService
 
         app.RevisionNo++;
         app.RevisedReason = normalizedReason;
+        if (app.APPType == "Final")
+        {
+            app.APPType = "Updated";
+        }
         app.Status = APPStatuses.Draft;
         app.PreparedByUserId = null;
         app.PreparedAt = null;
+        app.CAORecommendedByUserId = null;
+        app.CAORecommendedAt = null;
         app.RecommendedByUserId = null;
         app.RecommendedAt = null;
         app.ApprovedByUserId = null;
@@ -392,6 +415,73 @@ public class APPService : IAPPService
         return await GetByIdAsync(appId)
             ?? throw new InvalidOperationException(
                 "The APP was revised, but its details could not be retrieved.");
+    }
+
+    public async Task<APPDetailDto> UpdateAPPItemAsync(
+        int appId,
+        int appItemId,
+        int updatedBy,
+        UpdateAPPItemRequest request)
+    {
+        var app = await _context.APPs
+            .Include(x => x.Categories)
+                .ThenInclude(x => x.Items)
+            .FirstOrDefaultAsync(x => x.APPId == appId);
+
+        if (app == null)
+        {
+            throw new KeyNotFoundException("The APP record does not exist.");
+        }
+
+        if (app.Status != APPStatuses.Draft)
+        {
+            throw new InvalidOperationException(
+                "Only a Draft APP can have its project details updated.");
+        }
+
+        var item = app.Categories
+            .SelectMany(c => c.Items)
+            .FirstOrDefault(i => i.APPItemId == appItemId);
+
+        if (item == null)
+        {
+            throw new KeyNotFoundException("The APP item does not exist.");
+        }
+
+        item.PAPCode = request.PAPCode?.Trim();
+        item.ObjectCode = request.ObjectCode?.Trim();
+        item.ProcurementProjectName = string.IsNullOrWhiteSpace(request.ProcurementProjectName)
+            ? item.ProcurementProjectName
+            : request.ProcurementProjectName.Trim();
+        item.GeneralDescription = request.GeneralDescription?.Trim();
+        item.Classification = request.Classification?.Trim();
+        item.ModeOfProcurement = request.ModeOfProcurement?.Trim();
+        item.BidEvaluationCriteria = request.BidEvaluationCriteria?.Trim();
+        item.IsEarlyProcurementActivity = request.IsEarlyProcurementActivity;
+        item.IsPSDBMCSE = request.IsPSDBMCSE;
+        item.MarginalizedSectorConsideration = request.MarginalizedSectorConsideration;
+        item.GreenTechnicalSpecifications = request.GreenTechnicalSpecifications;
+        item.TargetPRSubmissionDate = request.TargetPRSubmissionDate?.Trim();
+        item.StartOfProcurementActivity = request.StartOfProcurementActivity?.Trim();
+        item.EndOfProcurementActivity = request.EndOfProcurementActivity?.Trim();
+        item.SourceOfFunds = request.SourceOfFunds?.Trim();
+        item.MOOE = request.MOOE;
+        item.CapitalOutlay = request.CapitalOutlay;
+        item.MultiYearContractCost = request.MultiYearContractCost;
+        item.LifeCycleCost = request.LifeCycleCost;
+        item.ProcurementStrategyTools = request.ProcurementStrategyTools?.Trim();
+        item.ProspectiveBidders = request.ProspectiveBidders?.Trim();
+        item.PotentialObservers = request.PotentialObservers?.Trim();
+        item.ProcurementAgent = request.ProcurementAgent?.Trim();
+        item.CollaboratingEntities = request.CollaboratingEntities?.Trim();
+        item.Remarks = request.Remarks?.Trim();
+        item.IsUpdatedInRevision = app.RevisionNo > 1 || app.APPType == "Updated";
+
+        await _context.SaveChangesAsync();
+
+        return await GetByIdAsync(appId)
+            ?? throw new InvalidOperationException(
+                "The APP item was updated, but the APP details could not be retrieved.");
     }
 
     public async Task<APPDetailDto> DistributeAsync(
@@ -529,12 +619,24 @@ public class APPService : IAPPService
             appId,
             recommendedBy,
             APPApprovalRoles.RecommendedBy,
-            APPStatuses.Prepared,
+            APPStatuses.CAORecommended,
             APPStatuses.Recommended,
             (query, at) => query.ExecuteUpdateAsync(setters => setters
                 .SetProperty(app => app.RecommendedByUserId, recommendedBy)
                 .SetProperty(app => app.RecommendedAt, at)
                 .SetProperty(app => app.Status, APPStatuses.Recommended)));
+
+    public Task<APPDetailDto> MarkCAORecommendedAsync(int appId, int recommendedBy) =>
+        RecordApprovalAsync(
+            appId,
+            recommendedBy,
+            APPApprovalRoles.CAORecommendedBy,
+            APPStatuses.Prepared,
+            APPStatuses.CAORecommended,
+            (query, at) => query.ExecuteUpdateAsync(setters => setters
+                .SetProperty(app => app.CAORecommendedByUserId, recommendedBy)
+                .SetProperty(app => app.CAORecommendedAt, at)
+                .SetProperty(app => app.Status, APPStatuses.CAORecommended)));
 
     public Task<APPDetailDto> MarkApprovedAsync(int appId, int approvedBy) =>
         RecordApprovalAsync(
@@ -586,6 +688,8 @@ public class APPService : IAPPService
         {
             APPApprovalRoles.PreparedBy =>
                 new[] { APPApprovalRoles.PreparedBy, "Procurement Staff" },
+            APPApprovalRoles.CAORecommendedBy =>
+                new[] { APPApprovalRoles.CAORecommendedBy },
             APPApprovalRoles.RecommendedBy =>
                 new[] { APPApprovalRoles.RecommendedBy, "BAC" },
             APPApprovalRoles.ApprovedBy =>
@@ -599,6 +703,7 @@ public class APPService : IAPPService
         }
 
         if (app.PreparedByUserId == userId ||
+            app.CAORecommendedByUserId == userId ||
             app.RecommendedByUserId == userId ||
             app.ApprovedByUserId == userId)
         {
@@ -611,6 +716,7 @@ public class APPService : IAPPService
                 x.APPId == appId &&
                 x.Status == expectedStatus &&
                 x.PreparedByUserId == app.PreparedByUserId &&
+                x.CAORecommendedByUserId == app.CAORecommendedByUserId &&
                 x.RecommendedByUserId == app.RecommendedByUserId &&
                 x.ApprovedByUserId == app.ApprovedByUserId);
         var updatedCount = await updateApproval(updateQuery, DateTime.UtcNow);
@@ -707,12 +813,40 @@ public class APPService : IAPPService
             RevisionNo = app.RevisionNo,
             TotalEstimatedBudget = app.Categories.Sum(
                 category => category.TotalEstimatedBudget),
+            TotalEPABudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsEarlyProcurementActivity)
+                .Sum(i => i.EstimatedBudget),
+            TotalPSDBMCSEBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsPSDBMCSE)
+                .Sum(i => i.EstimatedBudget),
+            TotalCompetitiveBiddingBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => string.Equals(i.ModeOfProcurement, "Public Bidding", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(i.ModeOfProcurement, "Competitive Bidding", StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.EstimatedBudget),
+            TotalAlternativeModesBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => !string.Equals(i.ModeOfProcurement, "Public Bidding", StringComparison.OrdinalIgnoreCase)
+                         && !string.Equals(i.ModeOfProcurement, "Competitive Bidding", StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.EstimatedBudget),
+            TotalMOOE = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.MOOE ?? 0m),
+            TotalCapitalOutlay = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.CapitalOutlay ?? 0m),
             CreatedAt = app.CreatedAt,
             ApprovedAt = app.ApprovedAt,
             PreparedByUserId = app.PreparedByUserId,
             PreparedByName = app.PreparedByUser?.FullName,
             PreparedByPosition = app.PreparedByUser?.Position,
             PreparedAt = app.PreparedAt,
+            CAORecommendedByUserId = app.CAORecommendedByUserId,
+            CAORecommendedByName = app.CAORecommendedByUser?.FullName,
+            CAORecommendedByPosition = app.CAORecommendedByUser?.Position,
+            CAORecommendedAt = app.CAORecommendedAt,
             RecommendedByUserId = app.RecommendedByUserId,
             RecommendedByName = app.RecommendedByUser?.FullName,
             RecommendedByPosition = app.RecommendedByUser?.Position,
@@ -772,6 +906,9 @@ public class APPService : IAPPService
                             Classification = item.Classification,
                             ModeOfProcurement = item.ModeOfProcurement,
                             BidEvaluationCriteria = item.BidEvaluationCriteria,
+                            IsEarlyProcurementActivity = item.IsEarlyProcurementActivity,
+                            IsPSDBMCSE = item.IsPSDBMCSE,
+                            IsUpdatedInRevision = item.IsUpdatedInRevision,
                             MarginalizedSectorConsideration = item.MarginalizedSectorConsideration,
                             GreenTechnicalSpecifications = item.GreenTechnicalSpecifications,
                             TargetPRSubmissionDate = item.TargetPRSubmissionDate,

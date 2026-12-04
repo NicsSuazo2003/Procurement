@@ -51,4 +51,10 @@ public interface IPPMPReferenceRepository
         int departmentId,
         IReadOnlyCollection<int> teamIds,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyCollection<int>> GetActiveTeamIdsForSectionAsync(
+        int departmentId,
+        int sectionId,
+        IReadOnlyCollection<int> teamIds,
+        CancellationToken cancellationToken = default);
 }

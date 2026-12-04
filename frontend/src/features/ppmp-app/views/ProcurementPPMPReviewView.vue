@@ -23,13 +23,15 @@ type ReviewStatus =
   | 'Approved by Unit Head'
   | 'Under Review'
   | 'Updated'
+  | 'Returned by PBDC'
   | 'Reviewed'
 
-// The three statuses this view cares about.
+// Statuses actionable by Procurement Staff.
 const REVIEW_STATUSES: ReviewStatus[] = [
   'Approved by Unit Head',
   'Under Review',
   'Updated',
+  'Returned by PBDC',
 ]
 
 const searchQuery = ref('')
@@ -60,11 +62,14 @@ const statuses = [
   'Approved by Unit Head',
   'Under Review',
   'Updated',
+  'Returned by PBDC',
 ]
 
 const departments = computed(() => [
   'All Units',
-  ...new Set(ppmpRecords.value.map(record => record.departmentName)),
+  ...new Set(
+    ppmpRecords.value.map(record => record.endUserUnitName || record.departmentName),
+  ),
 ])
 
 async function loadSummary(): Promise<void> {
@@ -124,14 +129,15 @@ const filteredRecords = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
 
   return ppmpRecords.value.filter(record => {
+    const endUserUnitName = record.endUserUnitName || record.departmentName
     const matchesSearch =
       !query ||
       record.ppmpReference.toLowerCase().includes(query) ||
-      record.departmentName.toLowerCase().includes(query)
+      endUserUnitName.toLowerCase().includes(query)
 
     const matchesDepartment =
       selectedDepartment.value === 'All Units' ||
-      record.departmentName === selectedDepartment.value
+      endUserUnitName === selectedDepartment.value
 
     return matchesSearch && matchesDepartment
   })
@@ -160,7 +166,7 @@ async function startReview(record: PPMPListApi) {
   }
 
   const confirmed = window.confirm(
-    `Start reviewing ${record.ppmpReference} from ${record.departmentName}?`,
+    `Start reviewing ${record.ppmpReference} from ${record.endUserUnitName || record.departmentName}?`,
   )
 
   if (!confirmed) return
@@ -432,7 +438,7 @@ async function completeReview(record: PPMPListApi) {
               </td>
 
               <td class="whitespace-nowrap px-5 py-4 font-medium text-slate-800">
-                {{ record.departmentName }}
+                {{ record.endUserUnitName || record.departmentName }}
               </td>
 
               <td class="whitespace-nowrap px-5 py-4 text-slate-600 tabular-nums">
@@ -485,7 +491,7 @@ async function completeReview(record: PPMPListApi) {
                   </button>
 
                   <RouterLink
-                    v-else-if="record.status === 'Under Review'"
+                    v-else-if="record.status === 'Under Review' || record.status === 'Returned by PBDC'"
                     :to="{ name: 'procurement-edit-ppmp', params: { id: record.ppmpId } }"
                     class="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-800"
                   >

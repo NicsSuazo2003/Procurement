@@ -7,6 +7,8 @@ public class ReconcilePPMPWithPBDCRequest
     [StringLength(100)]
     public string? PPMPNumber { get; set; }
 
+    public bool IsAddendum { get; set; }
+
     [Required]
     [RegularExpression("Indicative|Final")]
     public string PlanType { get; set; } = "Indicative";

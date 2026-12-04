@@ -19,6 +19,8 @@ public interface IAPPService
 
         Task<APPDetailDto> MarkPreparedAsync(int appId, int preparedBy);
 
+        Task<APPDetailDto> MarkCAORecommendedAsync(int appId, int recommendedBy);
+
         Task<APPDetailDto> MarkRecommendedAsync(int appId, int recommendedBy);
 
         Task<APPDetailDto> MarkApprovedAsync(int appId, int approvedBy);
@@ -34,4 +36,10 @@ public interface IAPPService
     Task<APPDetailDto> AcknowledgeDistributionAsync(
         int distributionId,
         int acknowledgedBy);
+
+    Task<APPDetailDto> UpdateAPPItemAsync(
+        int appId,
+        int appItemId,
+        int updatedBy,
+        UpdateAPPItemRequest request);
 }

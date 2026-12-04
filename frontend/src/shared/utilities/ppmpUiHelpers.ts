@@ -15,6 +15,11 @@ export function getPPMPStatusStyle(status: string): StatusBadgeStyle {
         pill: 'bg-amber-50 text-amber-800 ring-amber-600/25',
         dot: 'bg-amber-500',
       }
+    case 'returned by unit head':
+      return {
+        pill: 'bg-rose-50 text-rose-800 ring-rose-600/25',
+        dot: 'bg-rose-500',
+      }
     case 'approved by unit head':
       return {
         pill: 'bg-blue-50 text-blue-700 ring-blue-600/25',
@@ -32,28 +37,43 @@ export function getPPMPStatusStyle(status: string): StatusBadgeStyle {
       }
     case 'reviewed':
       return {
-        pill: 'bg-brand-50 text-brand-700 ring-brand-600/25',
-        dot: 'bg-brand-600',
+        pill: 'bg-brand-50 text-brand-800 ring-brand-700/25',
+        dot: 'bg-brand-700',
+      }
+    case 'approved by pbdc':
+      return {
+        pill: 'bg-emerald-50 text-emerald-800 ring-emerald-700/25',
+        dot: 'bg-emerald-600',
+      }
+    case 'returned by pbdc':
+      return {
+        pill: 'bg-rose-50 text-rose-800 ring-rose-700/25',
+        dot: 'bg-rose-600',
       }
     case 'included in app':
       return {
-        pill: 'bg-teal-50 text-teal-800 ring-teal-600/25',
+        pill: 'bg-teal-50 text-teal-800 ring-teal-700/25',
         dot: 'bg-teal-600',
       }
     case 'prepared':
       return {
-        pill: 'bg-amber-50 text-amber-800 ring-amber-600/25',
-        dot: 'bg-amber-500',
+        pill: 'bg-amber-50 text-amber-900 ring-amber-700/25',
+        dot: 'bg-amber-600',
+      }
+    case 'cao recommended':
+      return {
+        pill: 'bg-indigo-50 text-indigo-800 ring-indigo-700/25',
+        dot: 'bg-indigo-600',
       }
     case 'recommended':
       return {
-        pill: 'bg-purple-50 text-purple-700 ring-purple-600/25',
-        dot: 'bg-purple-500',
+        pill: 'bg-purple-50 text-purple-800 ring-purple-700/25',
+        dot: 'bg-purple-600',
       }
     case 'approved':
       return {
-        pill: 'bg-brand-50 text-brand-700 ring-brand-600/25',
-        dot: 'bg-brand-600',
+        pill: 'bg-brand-50 text-brand-800 ring-brand-700/25',
+        dot: 'bg-brand-700',
       }
     default:
       return {
@@ -88,4 +108,18 @@ export function formatDatePH(
     day: 'numeric',
     ...(includeTime ? { hour: 'numeric', minute: '2-digit' } : {}),
   }).format(date)
+}
+
+export function countStatuses(
+  byStatus: Record<string, number>,
+  targetStatuses: readonly string[],
+): number {
+  const normalizedTargets = new Set(targetStatuses.map(status => status.trim().toLowerCase()))
+  let total = 0
+  for (const [status, count] of Object.entries(byStatus)) {
+    if (normalizedTargets.has(status.trim().toLowerCase())) {
+      total += count
+    }
+  }
+  return total
 }

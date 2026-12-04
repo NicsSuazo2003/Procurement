@@ -26,6 +26,22 @@ public sealed class SubmitPPMPHandler(
                 $"PPMP with ID {command.Id} was not found.");
         }
 
+        if (command.SectionId.HasValue)
+        {
+            var allocatedSectionIds = ppmp.Items
+                .SelectMany(item => item.SectionAllocations)
+                .Select(allocation => allocation.SectionId)
+                .Distinct()
+                .ToArray();
+
+            if (allocatedSectionIds.Length != 1 ||
+                allocatedSectionIds[0] != command.SectionId.Value)
+            {
+                throw new InvalidOperationException(
+                    "This PPMP is not allocated exclusively to your assigned sub-unit.");
+            }
+        }
+
         if (ppmp.Status != "Draft")
         {
             throw new InvalidOperationException(
@@ -93,9 +109,10 @@ public sealed class SubmitPPMPHandler(
 
         await ppmpRepository.SaveChangesAsync(cancellationToken);
 
-        var submittedPPMP = await readRepository.GetByIdAsync(
+        var submittedPPMP = await readRepository.GetByIdForSectionAsync(
             command.Id,
             command.DepartmentId,
+            command.SectionId,
             cancellationToken);
         if (submittedPPMP == null)
         {

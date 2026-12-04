@@ -47,6 +47,7 @@ const router = useRouter()
 const route = useRoute()
 
 const ppmpId = computed(() => Number(route.params.id))
+const isEndUserRevision = computed(() => route.name === 'ppmp-revise')
 
 const ppmp = ref<PPMPDetailApi | null>(null)
 const items = ref<EditableItem[]>([])
@@ -60,7 +61,7 @@ const showCatalogModal = ref(false)
 const catalogSearch = ref('')
 const selectedCategoryFilter = ref<number | 'ALL'>('ALL')
 
-const procurementReason = ref('')
+const changeReason = ref('')
 
 // Per-item modal state
 const editingItem = ref<EditableItem | null>(null)
@@ -130,7 +131,11 @@ const budgetDifference = computed(() => {
 
 const itemCount = computed(() => items.value.length)
 
-const canEdit = computed(() => ppmp.value?.status === 'Under Review')
+const canEdit = computed(() =>
+  isEndUserRevision.value
+    ? ppmp.value?.status === 'Returned by Unit Head' || ppmp.value?.status === 'Returned by PBDC'
+    : ppmp.value?.status === 'Under Review' || ppmp.value?.status === 'Returned by PBDC',
+)
 
 const addedItemIds = computed(
   () =>
@@ -179,6 +184,7 @@ function cloneEditableItem(item: EditableItem): EditableItem {
   return {
     ...item,
     allocations: item.allocations.map((allocation) => ({ ...allocation })),
+    teamAllocations: item.teamAllocations.map((allocation) => ({ ...allocation })),
   }
 }
 
@@ -218,9 +224,14 @@ async function loadPPMP() {
 
     const record = await ppmpApiService.getById(ppmpId.value)
 
-    if (record.status !== 'Under Review') {
+    const isAllowedStatus = isEndUserRevision.value
+      ? record.status === 'Returned by Unit Head' || record.status === 'Returned by PBDC'
+      : record.status === 'Under Review' || record.status === 'Returned by PBDC'
+    if (!isAllowedStatus) {
       throw new Error(
-        'Only PPMP records with Under Review status can be edited by Procurement.',
+        isEndUserRevision.value
+          ? 'Only PPMPs returned by the Unit Head or PBDC can be revised.'
+          : 'Only PPMP records with Under Review or Returned by PBDC status can be edited by Procurement.',
       )
     }
 
@@ -273,6 +284,20 @@ async function loadPPMP() {
         itemId: item.itemId,
         categoryId: item.categoryId,
         categoryName: item.categoryName,
+        teamId: item.teamId,
+        teamAllocations:
+          item.teamAllocations?.length > 0
+            ? item.teamAllocations.map((allocation) => ({ ...allocation }))
+            : item.teamId === null
+              ? []
+              : [
+                  {
+                    teamId: item.teamId,
+                    teamCode: '',
+                    teamName: `Team ${item.teamId}`,
+                    quantity: item.quantity,
+                  },
+                ],
 
         code: item.itemCode ?? '',
 
@@ -364,6 +389,8 @@ function openAddCatalogItemModal(selectedItem: ItemDto) {
     itemId: selectedItem.itemId,
     categoryId: selectedItem.categoryId,
     categoryName: selectedItem.categoryName,
+    teamId: null,
+    teamAllocations: [],
 
     code: selectedItem.itemCode,
 
@@ -449,6 +476,35 @@ function validateSingleItem(item: EditableItem): string | null {
     return 'Please allocate a quantity greater than 0 to at least one sub-unit.'
   }
 
+  const teamIds = item.teamAllocations.map((allocation) => allocation.teamId)
+  if (new Set(teamIds).size !== teamIds.length) {
+    return 'A team cannot be assigned more than once to the same item.'
+  }
+
+  if (
+    item.teamAllocations.some(
+      (allocation) =>
+        !Number.isFinite(Number(allocation.quantity)) ||
+        Number(allocation.quantity) <= 0 ||
+        Math.abs(Number(allocation.quantity) * 100 - Math.round(Number(allocation.quantity) * 100)) >
+          0.000001,
+    )
+  ) {
+    return 'Each team quantity must be positive and have no more than two decimal places.'
+  }
+
+  const sectionQuantity = positiveAllocations.reduce(
+    (total, allocation) => total + Number(allocation.quantity),
+    0,
+  )
+  const teamQuantity = item.teamAllocations.reduce(
+    (total, allocation) => total + Number(allocation.quantity),
+    0,
+  )
+  if (item.teamAllocations.length > 0 && Math.abs(teamQuantity - sectionQuantity) > 0.000001) {
+    return 'The total team quantity must equal the total sub-unit quantity.'
+  }
+
   const hasInvalidPrecision =
     Math.abs(
       Number(item.unitPrice) * 100 -
@@ -519,9 +575,10 @@ function validateForm(): boolean {
     return false
   }
 
-  if (!procurementReason.value.trim()) {
-    errorMessage.value =
-      'Please provide a reason for the Procurement changes.'
+  if (!changeReason.value.trim()) {
+    errorMessage.value = isEndUserRevision.value
+      ? 'Please explain the corrections made to this PPMP.'
+      : 'Please provide a reason for the Procurement changes.'
     return false
   }
 
@@ -557,6 +614,11 @@ function buildUpdateRequest(): UpdatePPMPRequest {
       ppmpItemId: item.ppmpItemId,
       itemId: item.itemId,
       categoryId: item.categoryId,
+      teamId: item.teamId,
+      teamAllocations: item.teamAllocations.map((allocation) => ({
+        teamId: allocation.teamId,
+        quantity: Number(allocation.quantity),
+      })),
 
       itemCode: item.code,
       itemDescription: generalDescription,
@@ -582,7 +644,7 @@ function buildUpdateRequest(): UpdatePPMPRequest {
   })
 
   return {
-    reason: procurementReason.value.trim(),
+    reason: changeReason.value.trim(),
     items: updateItems,
   }
 }
@@ -604,26 +666,39 @@ async function executeSaveChanges() {
   try {
     const request = buildUpdateRequest()
 
-    await ppmpApiService.update(ppmpId.value, request)
+    if (isEndUserRevision.value) {
+      await ppmpApiService.reviseReturned(ppmpId.value, request)
+    } else {
+      await ppmpApiService.update(ppmpId.value, request)
+    }
 
-    successMessage.value =
-      'Procurement changes and change history saved successfully.'
+    successMessage.value = isEndUserRevision.value
+      ? 'Corrections saved and resubmitted for Unit Head approval.'
+      : 'Procurement changes and change history saved successfully.'
 
-    await router.push('/procurement-review')
+    await router.push(
+      isEndUserRevision.value
+        ? { name: 'ppmp-details', params: { id: ppmpId.value } }
+        : '/procurement-review',
+    )
   } catch (error) {
-    console.error('Unable to save Procurement changes:', error)
+    console.error('Unable to save PPMP changes:', error)
 
     errorMessage.value =
       error instanceof Error
         ? error.message
-        : 'Unable to save Procurement changes. Please try again.'
+        : 'Unable to save PPMP changes. Please try again.'
   } finally {
     isSaving.value = false
   }
 }
 
 function cancelEditing() {
-  router.push('/procurement-review')
+  router.push(
+    isEndUserRevision.value
+      ? { name: 'ppmp-details', params: { id: ppmpId.value } }
+      : '/procurement-review',
+  )
 }
 </script>
 
@@ -638,7 +713,7 @@ function cancelEditing() {
           @click="cancelEditing"
         >
           <ArrowLeft :size="15" />
-          Back to Procurement Review
+          {{ isEndUserRevision ? 'Back to PPMP Details' : 'Back to Procurement Review' }}
         </button>
 
         <div class="flex items-start gap-3">
@@ -648,10 +723,12 @@ function cancelEditing() {
 
           <div>
             <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-              Procurement PPMP Editor
+              {{ isEndUserRevision ? 'Revise Returned PPMP' : 'Procurement PPMP Editor' }}
             </h1>
             <p class="mt-1 text-sm text-slate-500">
-              Review, add requested catalogue items, and edit each PPMP line item individually before completing the review.
+              {{ isEndUserRevision
+                ? 'Correct the requested items and resubmit this PPMP to your Unit Head.'
+                : 'Review, add requested catalogue items, and edit each PPMP line item individually before completing the review.' }}
             </p>
           </div>
         </div>
@@ -715,11 +792,21 @@ function cancelEditing() {
         class="drmc-btn-primary mt-5"
         @click="cancelEditing"
       >
-        Back to Procurement Review
+        {{ isEndUserRevision ? 'Back to PPMP Details' : 'Back to Procurement Review' }}
       </button>
     </div>
 
     <template v-else>
+      <section
+        v-if="ppmp.status === 'Returned by PBDC'"
+        class="drmc-card border-rose-200 bg-rose-50/70 p-4"
+      >
+        <h2 class="text-sm font-semibold text-rose-900">PBDC Return Remarks</h2>
+        <p class="mt-1 whitespace-pre-wrap text-sm text-rose-800">
+          {{ ppmp.pbdcRemarks || 'Returned by PBDC for budget or WFP alignment.' }}
+        </p>
+      </section>
+
       <!-- PPMP INFORMATION -->
       <section class="drmc-card p-5">
         <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -758,7 +845,7 @@ function cancelEditing() {
               Unit
             </p>
             <p class="mt-1 font-semibold text-slate-900">
-              {{ ppmp.departmentName }}
+              {{ ppmp.endUserUnitName || ppmp.departmentName }}
             </p>
           </div>
 
@@ -872,7 +959,7 @@ function cancelEditing() {
                       v-if="item.ppmpItemId === null"
                       class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-600/20"
                     >
-                      Added by Procurement
+                      {{ isEndUserRevision ? 'Added for revision' : 'Added by Procurement' }}
                     </span>
                   </div>
                   <p class="mt-1 text-xs text-slate-500">
@@ -974,18 +1061,23 @@ function cancelEditing() {
       <section class="drmc-card border-blue-200/80 p-5">
         <div class="mb-3">
           <h2 class="text-base font-semibold text-slate-900">
-            Procurement Change Reason <span class="text-red-600">*</span>
+            {{ isEndUserRevision ? 'Correction Reason' : 'Procurement Change Reason' }}
+            <span class="text-red-600">*</span>
           </h2>
           <p class="mt-0.5 text-xs text-slate-500">
-            Explain why Procurement modified the submitted PPMP. This reason is recorded in the official change history.
+            {{ isEndUserRevision
+              ? 'Explain the corrections made. This reason is recorded in the official change history.'
+              : 'Explain why Procurement modified the submitted PPMP. This reason is recorded in the official change history.' }}
           </p>
         </div>
 
         <textarea
-          v-model="procurementReason"
+          v-model="changeReason"
           rows="3"
           maxlength="1000"
-          placeholder="Enter the reason for the changes made to this PPMP..."
+          :placeholder="isEndUserRevision
+            ? 'Explain the corrections made to this PPMP...'
+            : 'Enter the reason for the changes made to this PPMP...'"
           class="drmc-input"
         />
       </section>
@@ -1024,7 +1116,9 @@ function cancelEditing() {
           @click="promptSaveChanges"
         >
           <Save :size="16" />
-          {{ isSaving ? 'Saving...' : 'Save Procurement Changes' }}
+          {{ isSaving
+            ? (isEndUserRevision ? 'Saving and resubmitting...' : 'Saving...')
+            : (isEndUserRevision ? 'Save and Resubmit' : 'Save Procurement Changes') }}
         </button>
       </div>
     </template>
@@ -1304,15 +1398,17 @@ function cancelEditing() {
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 class="text-xs font-bold uppercase tracking-wider text-blue-900">
-                  Procurement Planning Details
+                  {{ isEndUserRevision ? 'PPMP Planning Details' : 'Procurement Planning Details' }}
                 </h4>
                 <p class="mt-0.5 text-xs text-slate-600">
-                  Schedule, mode of procurement, and funding details (editable by Procurement Staff).
+                  {{ isEndUserRevision
+                    ? 'Review and correct the procurement schedule, mode, and funding details.'
+                    : 'Schedule, mode of procurement, and funding details (editable by Procurement Staff).' }}
                 </p>
               </div>
 
               <span class="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800">
-                Procurement Editable
+                {{ isEndUserRevision ? 'Editable for correction' : 'Procurement Editable' }}
               </span>
             </div>
 
@@ -1426,6 +1522,51 @@ function cancelEditing() {
             </div>
           </div>
 
+          <div
+            v-if="editingItem.teamAllocations.length > 0"
+            class="border-t border-slate-100 pt-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Team Quantity Allocation
+                </h4>
+                <p class="mt-0.5 text-xs text-slate-500">
+                  Update the quantity for each team requesting this item.
+                </p>
+              </div>
+              <span class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 tabular-nums">
+                Team Total:
+                {{
+                  editingItem.teamAllocations.reduce(
+                    (total, allocation) => total + Number(allocation.quantity || 0),
+                    0,
+                  )
+                }}
+                {{ editingItem.unit }}
+              </span>
+            </div>
+
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                v-for="allocation in editingItem.teamAllocations"
+                :key="allocation.teamId"
+                class="rounded-xl border border-brand-200 bg-brand-50/35 p-3"
+              >
+                <label class="mb-1.5 block text-xs font-medium text-slate-700">
+                  {{ allocation.teamName }}
+                </label>
+                <input
+                  v-model.number="allocation.quantity"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  class="drmc-input bg-white tabular-nums"
+                />
+              </div>
+            </div>
+          </div>
+
           <!-- SUB-UNIT ALLOCATIONS -->
           <div class="border-t border-slate-100 pt-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1522,16 +1663,18 @@ function cancelEditing() {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Confirm Procurement Changes"
+        :aria-label="isEndUserRevision ? 'Confirm PPMP Resubmission' : 'Confirm Procurement Changes'"
         class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
       >
         <h3 class="text-lg font-bold text-slate-900">
-          Save Procurement Changes
+          {{ isEndUserRevision ? 'Confirm Corrections' : 'Save Procurement Changes' }}
         </h3>
         <p class="mt-2 text-sm leading-relaxed text-slate-600">
           Save updates to <strong class="text-slate-900">{{ ppmp.ppmpReference }}</strong>
           with an updated budget of <strong class="text-brand-700">{{ formatPHP(totalEstimatedBudget) }}</strong>?
-          All changes will be logged in the Procurement Change History.
+          {{ isEndUserRevision
+            ? 'The corrected PPMP will be resubmitted to your Unit Head. All changes will be logged in the change history.'
+            : 'All changes will be logged in the Procurement Change History.' }}
         </p>
 
         <div class="mt-6 flex justify-end gap-2.5">
@@ -1547,7 +1690,7 @@ function cancelEditing() {
             class="drmc-btn-primary px-4 py-2 text-sm"
             @click="executeSaveChanges"
           >
-            Yes, Save Changes
+            {{ isEndUserRevision ? 'Save and Resubmit' : 'Yes, Save Changes' }}
           </button>
         </div>
       </div>

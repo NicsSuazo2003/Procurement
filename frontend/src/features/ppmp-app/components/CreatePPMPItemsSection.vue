@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { X } from '@lucide/vue'
+import { Plus, X } from '@lucide/vue'
 import CreatePPMPCatalogueEntryForm from './CreatePPMPCatalogueEntryForm.vue'
 import CreatePPMPManualEntryForm from './CreatePPMPManualEntryForm.vue'
 import CreatePPMPItemList from './CreatePPMPItemList.vue'
@@ -13,13 +13,16 @@ type ItemsViewModel = Pick<
   | 'activeCategory'
   | 'activeCategoryId'
   | 'addDraftSection'
+  | 'addDraftTeamAllocation'
   | 'addItemSection'
+  | 'addItemTeamAllocation'
   | 'addManualItem'
   | 'allocationTotal'
   | 'cancelEditingItem'
   | 'categoryTotal'
   | 'addCatalogueDraftSection'
   | 'addCatalogueItem'
+  | 'availableTeams'
   | 'catalogueItems'
   | 'catalogueItemsCategoryId'
   | 'catalogueSearch'
@@ -28,8 +31,10 @@ type ItemsViewModel = Pick<
   | 'expandedAllocationRows'
   | 'formatCurrency'
   | 'getAvailableSections'
+  | 'getAvailableTeamsForAllocations'
   | 'getDescription'
   | 'getItemDraft'
+  | 'getItemTeamAllocations'
   | 'getItemEntryLabel'
   | 'getItemsForCategory'
   | 'getCatalogueItemDraft'
@@ -38,13 +43,19 @@ type ItemsViewModel = Pick<
   | 'isLoadingCatalogueItems'
   | 'isAllocationBalanced'
   | 'isSaving'
+  | 'isSectionScopedUser'
+  | 'loadAvailableTeams'
   | 'removeDraftSection'
+  | 'removeDraftTeamAllocation'
   | 'removeItem'
   | 'removeItemSection'
+  | 'removeItemTeamAllocation'
   | 'selectCategoryTab'
   | 'selectedItemsInCategory'
   | 'itemEntryMode'
   | 'removeCatalogueDraftSection'
+  | 'addCatalogueDraftTeamAllocation'
+  | 'removeCatalogueDraftTeamAllocation'
   | 'selectCatalogueItem'
   | 'setItemEntryMode'
   | 'startEditingItem'
@@ -67,6 +78,7 @@ const {
   selectCategoryTab,
   setItemEntryMode,
   selectedItemsInCategory,
+  isSaving,
 } = props.viewModel
 
 const isAddModalOpen = ref(false)
@@ -164,6 +176,16 @@ watch(
           </span>
         </p>
       </div>
+      <button
+        v-if="getItemsForCategory(activeCategory.categoryId).length > 0"
+        type="button"
+        class="drmc-btn-primary shrink-0 px-4 py-2.5 text-sm"
+        :disabled="isSaving"
+        @click="openAddModal('catalogue')"
+      >
+        <Plus :size="16" />
+        Add Item
+      </button>
     </div>
 
     <CreatePPMPItemList

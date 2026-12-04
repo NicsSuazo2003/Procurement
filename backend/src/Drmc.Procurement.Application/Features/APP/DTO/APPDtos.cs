@@ -9,6 +9,10 @@ public class APPListDto
     public string APPType { get; set; } = "Indicative";
     public int RevisionNo { get; set; }
     public decimal TotalEstimatedBudget { get; set; }
+    public decimal TotalEPABudget { get; set; }
+    public decimal TotalPSDBMCSEBudget { get; set; }
+    public decimal TotalMOOE { get; set; }
+    public decimal TotalCapitalOutlay { get; set; }
     public DateTime CreatedAt { get; set; }
     public int CategoryCount { get; set; }
     public int ItemCount { get; set; }
@@ -24,6 +28,12 @@ public class APPDetailDto
     public string APPType { get; set; } = "Indicative";
     public string? RevisedReason { get; set; }
     public decimal TotalEstimatedBudget { get; set; }
+    public decimal TotalEPABudget { get; set; }
+    public decimal TotalPSDBMCSEBudget { get; set; }
+    public decimal TotalCompetitiveBiddingBudget { get; set; }
+    public decimal TotalAlternativeModesBudget { get; set; }
+    public decimal TotalMOOE { get; set; }
+    public decimal TotalCapitalOutlay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ApprovedAt { get; set; }
     public int RevisionNo { get; set; }
@@ -31,6 +41,10 @@ public class APPDetailDto
     public string? PreparedByName { get; set; }
     public string? PreparedByPosition { get; set; }
     public DateTime? PreparedAt { get; set; }
+    public int? CAORecommendedByUserId { get; set; }
+    public string? CAORecommendedByName { get; set; }
+    public string? CAORecommendedByPosition { get; set; }
+    public DateTime? CAORecommendedAt { get; set; }
     public int? RecommendedByUserId { get; set; }
     public string? RecommendedByName { get; set; }
     public string? RecommendedByPosition { get; set; }
@@ -100,6 +114,9 @@ public class APPItemDto
     public string? Classification { get; set; }
     public string? ModeOfProcurement { get; set; }
     public string? BidEvaluationCriteria { get; set; }
+    public bool IsEarlyProcurementActivity { get; set; }
+    public bool IsPSDBMCSE { get; set; }
+    public bool IsUpdatedInRevision { get; set; }
     public bool? MarginalizedSectorConsideration { get; set; }
     public bool? GreenTechnicalSpecifications { get; set; }
     public string? TargetPRSubmissionDate { get; set; }
@@ -142,4 +159,33 @@ public class GenerateAPPResultDto
     public int CategoryCount { get; set; }
     public int ItemCount { get; set; }
     public decimal TotalEstimatedBudget { get; set; }
-}   
+}
+
+public class UpdateAPPItemRequest
+{
+    public string? PAPCode { get; set; }
+    public string? ObjectCode { get; set; }
+    public string? ProcurementProjectName { get; set; }
+    public string? GeneralDescription { get; set; }
+    public string? Classification { get; set; }
+    public string? ModeOfProcurement { get; set; }
+    public string? BidEvaluationCriteria { get; set; }
+    public bool IsEarlyProcurementActivity { get; set; }
+    public bool IsPSDBMCSE { get; set; }
+    public bool? MarginalizedSectorConsideration { get; set; }
+    public bool? GreenTechnicalSpecifications { get; set; }
+    public string? TargetPRSubmissionDate { get; set; }
+    public string? StartOfProcurementActivity { get; set; }
+    public string? EndOfProcurementActivity { get; set; }
+    public string? SourceOfFunds { get; set; }
+    public decimal? MOOE { get; set; }
+    public decimal? CapitalOutlay { get; set; }
+    public decimal? MultiYearContractCost { get; set; }
+    public decimal? LifeCycleCost { get; set; }
+    public string? ProcurementStrategyTools { get; set; }
+    public string? ProspectiveBidders { get; set; }
+    public string? PotentialObservers { get; set; }
+    public string? ProcurementAgent { get; set; }
+    public string? CollaboratingEntities { get; set; }
+    public string? Remarks { get; set; }
+}

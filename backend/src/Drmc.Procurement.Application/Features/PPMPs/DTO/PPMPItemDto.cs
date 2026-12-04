@@ -50,4 +50,6 @@ public class PPMPItemDto
     public decimal EstimatedBudget { get; set; }
 
     public List<PPMPSectionAllocationDto> SectionAllocations { get; set; } = new();
+
+    public List<PPMPItemTeamAllocationDto> TeamAllocations { get; set; } = new();
 }

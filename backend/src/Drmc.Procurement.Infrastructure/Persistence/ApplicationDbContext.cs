@@ -48,7 +48,11 @@ public class ApplicationDbContext : DbContext
     public DbSet<PPMPItem> PPMPItems => Set<PPMPItem>();
     public DbSet<PPMPSectionAllocation> PPMPSectionAllocations
         => Set<PPMPSectionAllocation>();
+    public DbSet<PPMPItemTeamAllocation> PPMPItemTeamAllocations
+        => Set<PPMPItemTeamAllocation>();
     public DbSet<PPMPApproval> PPMPApprovals => Set<PPMPApproval>();
+    public DbSet<PPMPMarketScoping> PPMPMarketScopings => Set<PPMPMarketScoping>();
+    public DbSet<PPMPDocument> PPMPDocuments => Set<PPMPDocument>();
 
     // Audit
     public DbSet<PPMPChangeHistory> PPMPChangeHistories

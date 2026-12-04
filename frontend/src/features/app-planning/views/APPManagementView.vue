@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   FileSpreadsheet,
+  Download,
   Info,
   Eye,
   Search,
@@ -22,12 +23,13 @@ import { masterDataApiService } from '@/features/ppmp-app/services/masterDataApi
 import type { PlanningYearCategoryDto, PlanningYearDto } from '@/features/ppmp-app/models/master-data.types'
 import { ppmpApiService } from '@/features/ppmp-app/services/ppmpApiService'
 import { appApiService } from '../services/appApiService'
+import type { UpdateAPPItemRequest } from '../models/app.types'
 import { formatDatePH, formatPHP, getPPMPStatusStyle } from '@/shared/utilities/ppmpUiHelpers'
 
 import type { APPDetail, APPListRecord } from '../models/app.types'
 
 type APPItemRecord = APPDetail['categories'][number]['items'][number]
-type APPApprovalAction = 'prepare' | 'recommend' | 'approve'
+type APPApprovalAction = 'prepare' | 'caoRecommend' | 'recommend' | 'approve'
 type APPItemSourceRecord = {
   appItemSourceId?: number
   ppmpId: number
@@ -59,6 +61,15 @@ const successMessage = ref('')
 const itemSearch = ref('')
 const showAllColumns = ref(false)
 const selectedAppItem = ref<{ item: APPItemRecord; categoryName: string } | null>(null)
+const isEditingAppItem = ref(false)
+const isSavingAppItem = ref(false)
+const editAppItemForm = ref<UpdateAPPItemRequest | null>(null)
+const revisionReason = ref('')
+const distributionUnit = ref('')
+const distributionRemarks = ref('')
+const isSubmittingRevision = ref(false)
+const isRecordingDistribution = ref(false)
+const isExporting = ref<'drmc' | 'ngpa' | null>(null)
 
 // In-app confirmation modal
 const pendingConfirmAction = ref<{
@@ -75,6 +86,9 @@ const isAPPPreparer = computed(() =>
     'Procurement Staff',
   ]),
 )
+const isCAORecommender = computed(() =>
+  authStore.hasRole('Chief Administrative Officer'),
+)
 const isAPPRecommender = computed(() =>
   authStore.hasAnyRole(['Bids and Awards Committee Chairperson', 'BAC']),
 )
@@ -90,6 +104,7 @@ const categoryNames = computed(() => new Map(
 
 const appByYearId = computed(() => new Map(
   [...apps.value]
+    .filter(record => record.appType === selectedAPPType.value)
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .map(record => [record.planningYearId, record]),
 ))
@@ -104,6 +119,13 @@ function getAvailablePPMPCount(yearId: number): number {
   return selectedAPPType.value === 'Final'
     ? eligiblePPMPCounts.value[yearId] ?? 0
     : pbdcApprovedPPMPCounts.value[yearId] ?? 0
+}
+
+function getCarriedFromIndicativeCount(yearId: number): number {
+  return Math.max(
+    0,
+    (eligiblePPMPCounts.value[yearId] ?? 0) - (pbdcApprovedPPMPCounts.value[yearId] ?? 0),
+  )
 }
 
 const totalConsolidatedItems = computed(() =>
@@ -125,9 +147,18 @@ const approvalStages = computed(() => {
       isComplete: Boolean(currentApp.preparedByUserId),
     },
     {
+      action: 'caoRecommend' as const,
+      title: 'Recommended By',
+      position: currentApp.caoRecommendedByPosition ?? 'Chief Administrative Officer',
+      role: 'Chief Administrative Officer',
+      userName: currentApp.caoRecommendedByName,
+      actedAt: currentApp.caoRecommendedAt,
+      isComplete: Boolean(currentApp.caoRecommendedByUserId),
+    },
+    {
       action: 'recommend' as const,
       title: 'Recommended By',
-      position: currentApp.recommendedByPosition ?? 'Chief Administrative Officer',
+      position: currentApp.recommendedByPosition ?? 'Bids and Awards Committee Chairperson',
       role: 'Bids and Awards Committee Chairperson',
       userName: currentApp.recommendedByName,
       actedAt: currentApp.recommendedAt,
@@ -151,8 +182,11 @@ function canRecordApproval(action: APPApprovalAction): boolean {
   if (action === 'prepare') {
     return isAPPPreparer.value && app.value.status === 'Draft'
   }
+  if (action === 'caoRecommend') {
+    return isCAORecommender.value && app.value.status === 'Prepared'
+  }
   if (action === 'recommend') {
-    return isAPPRecommender.value && app.value.status === 'Prepared'
+    return isAPPRecommender.value && app.value.status === 'CAO Recommended'
   }
   return isAPPApprover.value && app.value.status === 'Recommended'
 }
@@ -436,8 +470,24 @@ async function load(): Promise<void> {
   }
 }
 
+function handleAPPKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  if (pendingConfirmAction.value) {
+    pendingConfirmAction.value = null
+    return
+  }
+  if (selectedAppItem.value) {
+    closeAppItemModal()
+  }
+}
+
 onMounted(() => {
+  window.addEventListener('keydown', handleAPPKeydown)
   void load()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleAPPKeydown)
 })
 
 watch(
@@ -547,9 +597,16 @@ function recordAPPApproval(action: APPApprovalAction): void {
       run: appApiService.markPrepared,
       success: 'Prepared',
     },
+    caoRecommend: {
+      title: 'Recommend APP as CAO',
+      description: `Record the Chief Administrative Officer's recommendation for ${currentAppReference}.`,
+      confirmLabel: 'Recommend APP',
+      run: appApiService.markCAORecommended,
+      success: 'CAO Recommended',
+    },
     recommend: {
-      title: 'Recommend APP',
-      description: `Record the Chief Administrative Officer, Bids and Awards Committee Chairperson's recommendation for ${currentAppReference}.`,
+      title: 'Recommend APP on behalf of BAC',
+      description: `Record the Bids and Awards Committee Chairperson's recommendation for ${currentAppReference}.`,
       confirmLabel: 'Recommend APP',
       run: appApiService.markRecommended,
       success: 'Recommended',
@@ -587,6 +644,154 @@ function recordAPPApproval(action: APPApprovalAction): void {
     },
   )
 }
+
+function startEditingAppItem(): void {
+  if (!selectedAppItem.value) return
+  const item = selectedAppItem.value.item
+  editAppItemForm.value = {
+    papCode: item.papCode ?? null,
+    objectCode: item.objectCode ?? null,
+    procurementProjectName: item.procurementProjectName ?? item.itemDescription,
+    generalDescription: item.generalDescription ?? null,
+    classification: item.classification ?? null,
+    modeOfProcurement: item.modeOfProcurement ?? null,
+    bidEvaluationCriteria: item.bidEvaluationCriteria ?? null,
+    isEarlyProcurementActivity: item.isEarlyProcurementActivity ?? false,
+    isPSDBMCSE: item.isPSDBMCSE ?? false,
+    marginalizedSectorConsideration: item.marginalizedSectorConsideration ?? null,
+    greenTechnicalSpecifications: item.greenTechnicalSpecifications ?? null,
+    targetPRSubmissionDate: item.targetPRSubmissionDate ?? null,
+    startOfProcurementActivity: item.startOfProcurementActivity ?? null,
+    endOfProcurementActivity: item.endOfProcurementActivity ?? null,
+    sourceOfFunds: item.sourceOfFunds ?? null,
+    mooe: item.mooe ?? null,
+    capitalOutlay: item.capitalOutlay ?? null,
+    multiYearContractCost: item.multiYearContractCost ?? null,
+    lifeCycleCost: item.lifeCycleCost ?? null,
+    procurementStrategyTools: item.procurementStrategyTools ?? null,
+    prospectiveBidders: item.prospectiveBidders ?? null,
+    potentialObservers: item.potentialObservers ?? null,
+    procurementAgent: item.procurementAgent ?? null,
+    collaboratingEntities: item.collaboratingEntities ?? null,
+    remarks: item.remarks ?? null,
+  }
+  isEditingAppItem.value = true
+}
+
+function closeAppItemModal(): void {
+  selectedAppItem.value = null
+  isEditingAppItem.value = false
+  editAppItemForm.value = null
+}
+
+async function saveAppItemEdit(): Promise<void> {
+  if (!app.value || !selectedAppItem.value || !editAppItemForm.value) return
+  isSavingAppItem.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    const updated = await appApiService.updateItem(
+      app.value.appId,
+      selectedAppItem.value.item.appItemId,
+      editAppItemForm.value,
+    )
+    app.value = updated
+    const refreshedItem = updated.categories
+      .flatMap(c => c.items)
+      .find(i => i.appItemId === selectedAppItem.value?.item.appItemId)
+    if (refreshedItem) {
+      selectedAppItem.value = {
+        item: refreshedItem,
+        categoryName: selectedAppItem.value.categoryName,
+      }
+    }
+    isEditingAppItem.value = false
+    editAppItemForm.value = null
+    successMessage.value = 'APP project details updated.'
+  } catch (error) {
+    console.error('Unable to update APP item:', error)
+    errorMessage.value = error instanceof Error
+      ? error.message
+      : 'Unable to update APP project details.'
+  } finally {
+    isSavingAppItem.value = false
+  }
+}
+
+async function startAPPRevision(): Promise<void> {
+  if (!app.value) return
+  if (!revisionReason.value.trim()) {
+    errorMessage.value = 'A reason is required to start an APP revision.'
+    return
+  }
+  isSubmittingRevision.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    app.value = await appApiService.revise(app.value.appId, revisionReason.value.trim())
+    revisionReason.value = ''
+    successMessage.value = `${app.value.appReference} moved to Draft (Revision ${app.value.revisionNo}).`
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Unable to start APP revision.'
+  } finally {
+    isSubmittingRevision.value = false
+  }
+}
+
+async function recordAPPDistribution(): Promise<void> {
+  if (!app.value) return
+  if (!distributionUnit.value.trim()) {
+    errorMessage.value = 'Recipient unit is required (e.g., MMS, FMO, Accounting, Budget, COA).'
+    return
+  }
+  isRecordingDistribution.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    app.value = await appApiService.distribute(
+      app.value.appId,
+      distributionUnit.value.trim(),
+      distributionRemarks.value.trim() || null,
+    )
+    distributionUnit.value = ''
+    distributionRemarks.value = ''
+    successMessage.value = 'APP distribution recorded.'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Unable to record distribution.'
+  } finally {
+    isRecordingDistribution.value = false
+  }
+}
+
+async function acknowledgeAPPDistribution(distributionId: number): Promise<void> {
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    app.value = await appApiService.acknowledgeDistribution(distributionId)
+    successMessage.value = 'APP distribution acknowledgment recorded.'
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Unable to acknowledge distribution.'
+  }
+}
+
+async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
+  if (!app.value || isExporting.value) return
+  isExporting.value = format
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    const reference = app.value.appReference || `APP-${app.value.appId}`
+    const suffix = format === 'ngpa' ? 'NGPA-24Col' : 'HOP-QR-PRO-002'
+    await appApiService.exportExcel(app.value.appId, format, `${reference}-${suffix}.xlsx`)
+    successMessage.value = `Exported ${reference} (${format === 'ngpa' ? 'GPPB / NGPA 24-Column' : 'HOP-QR-PRO-002'}) Excel workbook.`
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Unable to export APP Excel workbook.'
+  } finally {
+    isExporting.value = null
+  }
+}
 </script>
 
 <template>
@@ -613,49 +818,93 @@ function recordAPPApproval(action: APPApprovalAction): void {
               {{ isDetailView ? (app?.appReference || 'APP Draft') : 'Annual Procurement Plans' }}
             </h1>
             <p class="mt-0.5 text-sm text-slate-500">
-              Reconcile PPMPs with the WFP, then consolidate approved requests into the APP.
+              Consolidate PBDC-approved PPMPs into Indicative, Final, or Updated Annual Procurement Plans and manage sign-offs.
             </p>
           </div>
         </div>
       </div>
 
-      <button
-        type="button"
-        :disabled="isLoading || isGenerating || isAddingReviewedPPMPs || isRecordingApproval"
-        class="drmc-btn-secondary"
-        @click="load"
-      >
-        <RefreshCw :size="16" :class="{ 'animate-spin': isLoading }" />
-        Refresh
-      </button>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <RouterLink
+          v-if="authStore.hasAnyRole(['PBDC', 'Procurement Staff', 'System Administrator'])"
+          :to="{ name: 'planning-lifecycle' }"
+          class="drmc-btn-secondary"
+        >
+          PBDC Reconciliation
+        </RouterLink>
+
+        <template v-if="isDetailView && app">
+          <button
+            type="button"
+            :disabled="isLoading || isExporting !== null || totalConsolidatedItems === 0"
+            class="drmc-btn-primary"
+            @click="exportAPP('drmc')"
+          >
+            <Download :size="16" aria-hidden="true" />
+            {{ isExporting === 'drmc' ? 'Exporting...' : 'Export HOP-QR-PRO-002' }}
+          </button>
+
+          <button
+            type="button"
+            :disabled="isLoading || isExporting !== null || totalConsolidatedItems === 0"
+            class="drmc-btn-secondary"
+            @click="exportAPP('ngpa')"
+          >
+            <Download :size="16" aria-hidden="true" />
+            {{ isExporting === 'ngpa' ? 'Exporting...' : 'Export NGPA 24-Col' }}
+          </button>
+        </template>
+
+        <button
+          type="button"
+          :disabled="isLoading || isGenerating || isAddingReviewedPPMPs || isRecordingApproval"
+          class="drmc-btn-secondary"
+          @click="load"
+        >
+          <RefreshCw :size="16" aria-hidden="true" :class="{ 'animate-spin': isLoading }" />
+          Refresh
+        </button>
+      </div>
     </div>
 
     <!-- DISMISSIBLE ALERTS -->
     <div
       v-if="successMessage"
       role="status"
-      class="flex items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm font-medium text-brand-800"
+      aria-live="polite"
+      class="flex items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm font-medium text-brand-900"
     >
       <div class="flex items-center gap-2">
-        <CheckCircle2 :size="18" class="shrink-0 text-brand-600" />
+        <CheckCircle2 :size="18" aria-hidden="true" class="shrink-0 text-brand-700" />
         <span>{{ successMessage }}</span>
       </div>
-      <button type="button" class="rounded-lg p-1 text-brand-700 hover:bg-brand-100" @click="successMessage = ''">
-        <X :size="15" />
+      <button
+        type="button"
+        aria-label="Dismiss success message"
+        class="rounded-lg p-1.5 text-brand-800 hover:bg-brand-100"
+        @click="successMessage = ''"
+      >
+        <X :size="15" aria-hidden="true" />
       </button>
     </div>
 
     <div
       v-if="errorMessage"
       role="alert"
-      class="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+      aria-live="assertive"
+      class="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
     >
       <div class="flex items-center gap-2">
-        <AlertTriangle :size="18" class="shrink-0 text-red-600" />
+        <AlertTriangle :size="18" aria-hidden="true" class="shrink-0 text-red-700" />
         <span>{{ errorMessage }}</span>
       </div>
-      <button type="button" class="rounded-lg p-1 text-red-700 hover:bg-red-100" @click="errorMessage = ''">
-        <X :size="15" />
+      <button
+        type="button"
+        aria-label="Dismiss error message"
+        class="rounded-lg p-1.5 text-red-800 hover:bg-red-100"
+        @click="errorMessage = ''"
+      >
+        <X :size="15" aria-hidden="true" />
       </button>
     </div>
 
@@ -673,7 +922,7 @@ function recordAPPApproval(action: APPApprovalAction): void {
       <div class="flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 p-4 text-sm text-blue-900">
         <Info :size="18" class="mt-0.5 shrink-0 text-blue-600" />
         <p>
-          Create Indicative and Final APPs from PPMPs approved by PBDC. The current APP follows Prepared → Recommended → Approved sign-offs.
+          Create Indicative and Final APPs from PPMPs approved by PBDC. Sign-offs follow Prepared → CAO Recommended → BAC Recommended → HoPE Approved.
         </p>
       </div>
 
@@ -769,15 +1018,6 @@ function recordAPPApproval(action: APPApprovalAction): void {
                       <Eye :size="14" />
                       View {{ appByYearId.get(year.planningYearId)?.appType }} APP
                     </RouterLink>
-                    <button
-                      v-if="isProcurementStaff && !hasAPPType(year.planningYearId, selectedAPPType)"
-                      type="button"
-                      :disabled="isGenerating || getAvailablePPMPCount(year.planningYearId) === 0"
-                      class="drmc-btn-primary ml-2 px-3 py-1.5 text-xs"
-                      @click="generateAPP(year, selectedAPPType)"
-                    >
-                      Generate {{ selectedAPPType }}
-                    </button>
                   </td>
                 </template>
 
@@ -787,7 +1027,12 @@ function recordAPPApproval(action: APPApprovalAction): void {
                     <span class="font-semibold text-slate-700 tabular-nums">
                       {{ getAvailablePPMPCount(year.planningYearId) }}
                     </span>
-                    PBDC-approved PPMP(s) ready.
+                    <template v-if="selectedAPPType === 'Final'">
+                      eligible PPMP(s) ready ({{ pbdcApprovedPPMPCounts[year.planningYearId] ?? 0 }} new PBDC-approved, {{ getCarriedFromIndicativeCount(year.planningYearId) }} from Indicative).
+                    </template>
+                    <template v-else>
+                      PBDC-approved PPMP(s) ready.
+                    </template>
                   </td>
                   <td class="whitespace-nowrap px-5 py-4 text-right">
                     <button
@@ -806,7 +1051,7 @@ function recordAPPApproval(action: APPApprovalAction): void {
                             : `Generate ${selectedAPPType} Draft`
                       }}
                     </button>
-                    <span v-else class="text-xs text-slate-400">Procurement Staff only</span>
+                    <span v-else class="text-xs text-slate-600">Procurement Staff only</span>
                   </td>
                 </template>
               </tr>
@@ -821,24 +1066,24 @@ function recordAPPApproval(action: APPApprovalAction): void {
       <div class="flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 p-4 text-sm text-blue-900">
         <Info :size="18" class="mt-0.5 shrink-0 text-blue-600" />
         <p>
-          <strong>{{ app.appType }} APP.</strong> The sign-off sequence is Prepared → Recommended → Approved. PPMP additions stop once it is prepared.
+          <strong>{{ app.appType }} APP.</strong> The sign-off sequence is Prepared → CAO Recommended → Recommended → Approved. PPMP additions stop once it is prepared.
         </p>
       </div>
 
       <!-- METADATA SUMMARY CARDS -->
       <section class="drmc-card grid gap-5 p-5 sm:grid-cols-2 lg:grid-cols-6">
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">APP Reference</p>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">APP Reference</p>
           <p class="mt-1 font-mono text-sm font-bold text-brand-700">{{ app.appReference }}</p>
         </div>
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Planning Year</p>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Planning Year</p>
           <p class="mt-1 font-semibold text-slate-900 tabular-nums">
             FY {{ getPlanningYear(app.planningYearId) ?? app.planningYearId }}
           </p>
         </div>
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Status</p>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Status</p>
           <div class="mt-1">
             <span
               :class="[
@@ -852,18 +1097,46 @@ function recordAPPApproval(action: APPApprovalAction): void {
           </div>
         </div>
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Revision</p>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Revision</p>
           <p class="mt-1 font-semibold text-slate-900 tabular-nums">No. {{ app.revisionNo }}</p>
         </div>
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Consolidated Categories</p>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Consolidated Categories</p>
           <p class="mt-1 font-semibold text-slate-900 tabular-nums">{{ app.categories.length }}</p>
         </div>
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total Estimated Budget</p>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Total Estimated Budget</p>
           <p class="mt-1 text-base font-extrabold text-brand-700 tabular-nums">
             {{ formatPHP(app.totalEstimatedBudget) }}
           </p>
+        </div>
+      </section>
+
+      <!-- RA 12009 APP DATA SUMMARY STRIP -->
+      <section class="drmc-card grid gap-4 bg-slate-50/50 p-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div>
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">EPA Budget</p>
+          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalEPABudget ?? 0) }}</p>
+        </div>
+        <div>
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">PS-DBM CSE Total</p>
+          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalPSDBMCSEBudget ?? 0) }}</p>
+        </div>
+        <div>
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">MOOE Total</p>
+          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalMOOE ?? 0) }}</p>
+        </div>
+        <div>
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Capital Outlay Total</p>
+          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalCapitalOutlay ?? 0) }}</p>
+        </div>
+        <div>
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Competitive Bidding</p>
+          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalCompetitiveBiddingBudget ?? 0) }}</p>
+        </div>
+        <div>
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Alternative Modes</p>
+          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalAlternativeModesBudget ?? 0) }}</p>
         </div>
       </section>
 
@@ -876,7 +1149,7 @@ function recordAPPApproval(action: APPApprovalAction): void {
           </p>
         </div>
 
-        <div class="grid gap-3 lg:grid-cols-3">
+        <div class="grid gap-3 lg:grid-cols-4">
           <article
             v-for="stage in approvalStages"
             :key="stage.action"
@@ -923,12 +1196,106 @@ function recordAPPApproval(action: APPApprovalAction): void {
                   ? 'Recording...'
                   : stage.action === 'prepare'
                     ? 'Mark as Prepared'
-                    : stage.action === 'recommend'
+                    : stage.action === 'caoRecommend'
+                      ? 'CAO Recommend'
+                      : stage.action === 'recommend'
                       ? 'Recommend APP'
                       : 'Approve APP'
               }}
             </button>
           </article>
+        </div>
+      </section>
+
+      <!-- APP REVISION & DISTRIBUTION (APPROVED APPs) -->
+      <section
+        v-if="app.status === 'Approved' || (app.distributions?.length ?? 0) > 0"
+        class="drmc-card space-y-4 p-5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">APP Revision &amp; Distribution</h2>
+            <p class="mt-0.5 text-xs text-slate-500">
+              Distribute approved APP copies to MMS, FMO, Accounting, Budget, and COA, or start an Updated APP revision.
+            </p>
+          </div>
+        </div>
+
+        <div v-if="isProcurementStaff && app.status === 'Approved'" class="grid gap-4 md:grid-cols-2">
+          <div class="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600">Record Distribution</h3>
+            <input
+              v-model="distributionUnit"
+              type="text"
+              placeholder="Recipient unit (e.g., MMS, FMO, Accounting, Budget, COA)"
+              class="drmc-input text-xs"
+            />
+            <input
+              v-model="distributionRemarks"
+              type="text"
+              placeholder="Optional distribution remarks"
+              class="drmc-input text-xs"
+            />
+            <button
+              type="button"
+              :disabled="isRecordingDistribution"
+              class="drmc-btn-primary px-3 py-1.5 text-xs"
+              @click="recordAPPDistribution"
+            >
+              {{ isRecordingDistribution ? 'Recording...' : 'Record Distribution' }}
+            </button>
+          </div>
+
+          <div class="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600">Start Updated APP Revision</h3>
+            <input
+              v-model="revisionReason"
+              type="text"
+              placeholder="Basis / reason for APP update"
+              class="drmc-input text-xs"
+            />
+            <button
+              type="button"
+              :disabled="isSubmittingRevision"
+              class="drmc-btn-secondary px-3 py-1.5 text-xs"
+              @click="startAPPRevision"
+            >
+              {{ isSubmittingRevision ? 'Starting...' : 'Start Revision' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="(app.distributions?.length ?? 0) > 0" class="overflow-hidden rounded-xl border border-slate-200">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-4 py-2.5">Recipient Unit</th>
+                <th class="px-4 py-2.5">Distributed At</th>
+                <th class="px-4 py-2.5">Remarks</th>
+                <th class="px-4 py-2.5">Acknowledgement</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="dist in app.distributions" :key="dist.appDistributionId">
+                <td class="px-4 py-2.5 font-semibold text-slate-900">{{ dist.recipientUnit }}</td>
+                <td class="px-4 py-2.5 text-slate-600 tabular-nums">{{ formatDatePH(dist.distributedAt, { includeTime: true }) }}</td>
+                <td class="px-4 py-2.5 text-slate-600">{{ dist.remarks || '—' }}</td>
+                <td class="px-4 py-2.5">
+                  <span v-if="dist.acknowledgedAt" class="text-xs font-medium text-emerald-700">
+                    Acknowledged {{ formatDatePH(dist.acknowledgedAt, { includeTime: true }) }}
+                  </span>
+                  <button
+                    v-else
+                    type="button"
+                    class="drmc-btn-secondary px-2.5 py-1 text-xs"
+                    @click="acknowledgeAPPDistribution(dist.appDistributionId)"
+                  >
+                    Acknowledge Receipt
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -1058,6 +1425,8 @@ function recordAPPApproval(action: APPApprovalAction): void {
                 <th class="whitespace-nowrap px-4 py-3">End-User / Unit</th>
                 <th class="whitespace-nowrap px-4 py-3">Classification</th>
                 <th class="whitespace-nowrap px-4 py-3">Mode</th>
+                <th v-if="showAllColumns" class="whitespace-nowrap px-4 py-3">EPA?</th>
+                <th v-if="showAllColumns" class="whitespace-nowrap px-4 py-3">PS-DBM CSE?</th>
                 <th v-if="showAllColumns" class="whitespace-nowrap px-4 py-3">Bid Criteria</th>
                 <th v-if="showAllColumns" class="whitespace-nowrap px-4 py-3">Marginalized Sector</th>
                 <th v-if="showAllColumns" class="whitespace-nowrap px-4 py-3">Green Specs</th>
@@ -1084,7 +1453,10 @@ function recordAPPApproval(action: APPApprovalAction): void {
               <tr
                 v-for="item in category.items"
                 :key="item.appItemId"
-                class="group transition-colors hover:bg-slate-50/90"
+                :class="[
+                  'group transition-colors hover:bg-slate-50/90',
+                  item.isUpdatedInRevision ? 'bg-amber-50/60' : '',
+                ]"
               >
                 <td v-if="showAllColumns" class="whitespace-nowrap px-4 py-3.5 font-mono text-slate-600">{{ displayValue(item.papCode) }}</td>
                 <td v-if="showAllColumns" class="whitespace-nowrap px-4 py-3.5 font-mono text-slate-600">{{ displayValue(item.objectCode) }}</td>
@@ -1093,6 +1465,11 @@ function recordAPPApproval(action: APPApprovalAction): void {
                   <p class="line-clamp-2" :title="getProjectName(item) || undefined">
                     {{ displayValue(getProjectName(item)) }}
                   </p>
+                  <div v-if="item.isUpdatedInRevision || item.isEarlyProcurementActivity || item.isPSDBMCSE" class="mt-1 flex flex-wrap gap-1">
+                    <span v-if="item.isUpdatedInRevision" class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Updated</span>
+                    <span v-if="item.isEarlyProcurementActivity" class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">EPA</span>
+                    <span v-if="item.isPSDBMCSE" class="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">CSE</span>
+                  </div>
                 </td>
 
                 <td class="max-w-xs px-4 py-3.5 text-slate-600">
@@ -1113,6 +1490,8 @@ function recordAPPApproval(action: APPApprovalAction): void {
                   {{ displayValue(getModeOfProcurement(item)) }}
                 </td>
 
+                <td v-if="showAllColumns" class="whitespace-nowrap px-4 py-3.5 text-slate-600">{{ item.isEarlyProcurementActivity ? 'Yes' : 'No' }}</td>
+                <td v-if="showAllColumns" class="whitespace-nowrap px-4 py-3.5 text-slate-600">{{ item.isPSDBMCSE ? 'Yes' : 'No' }}</td>
                 <td v-if="showAllColumns" class="whitespace-nowrap px-4 py-3.5 text-slate-600">{{ displayValue(item.bidEvaluationCriteria) }}</td>
                 <td v-if="showAllColumns" class="whitespace-nowrap px-4 py-3.5 text-slate-600">{{ displayYesNo(item.marginalizedSectorConsideration) }}</td>
                 <td v-if="showAllColumns" class="whitespace-nowrap px-4 py-3.5 text-slate-600">{{ displayYesNo(item.greenTechnicalSpecifications) }}</td>
@@ -1226,37 +1605,38 @@ function recordAPPApproval(action: APPApprovalAction): void {
     <div
       v-if="selectedAppItem"
       class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-2xs"
-      @click.self="selectedAppItem = null"
+      @click.self="closeAppItemModal"
     >
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="APP Consolidated Item Details"
+        aria-labelledby="app-item-modal-title"
         class="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
       >
         <div class="flex items-start justify-between gap-4 border-b border-slate-200 bg-slate-50/80 px-6 py-4">
           <div>
-            <span class="rounded-lg bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-600/20">
+            <span class="rounded-lg bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-800 ring-1 ring-inset ring-brand-700/20">
               {{ selectedAppItem.categoryName }}
             </span>
-            <h3 class="mt-1.5 text-base font-bold text-slate-900">
+            <h3 id="app-item-modal-title" class="mt-1.5 text-base font-bold text-slate-900">
               Consolidated APP Line Item Details
             </h3>
           </div>
 
           <button
             type="button"
-            class="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
-            @click="selectedAppItem = null"
+            aria-label="Close item details modal"
+            class="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900"
+            @click="closeAppItemModal"
           >
-            <X :size="20" />
+            <X :size="20" aria-hidden="true" />
           </button>
         </div>
 
         <div class="flex-1 space-y-5 overflow-y-auto p-6 text-xs">
           <!-- PROJECT & DESCRIPTION -->
           <div class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
               Procurement Project
             </p>
             <p class="mt-1 whitespace-pre-wrap text-sm font-bold text-slate-900">
@@ -1264,7 +1644,7 @@ function recordAPPApproval(action: APPApprovalAction): void {
             </p>
 
             <div class="mt-3 border-t border-slate-200/80 pt-3">
-              <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                 General Description
               </p>
               <p class="mt-1 whitespace-pre-wrap leading-relaxed text-slate-700">
@@ -1276,13 +1656,13 @@ function recordAPPApproval(action: APPApprovalAction): void {
           <!-- BUDGET SUMMARY -->
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div class="rounded-xl border border-brand-200 bg-brand-50/40 p-3">
-              <p class="text-[10px] font-semibold uppercase tracking-wider text-brand-700">ABC Total</p>
-              <p class="mt-1 text-sm font-extrabold text-brand-700 tabular-nums">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-brand-800">ABC Total</p>
+              <p class="mt-1 text-sm font-extrabold text-brand-800 tabular-nums">
                 {{ formatPHP(selectedAppItem.item.estimatedBudget) }}
               </p>
             </div>
             <div class="rounded-xl border border-slate-200/80 p-3">
-              <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">MOOE</p>
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">MOOE</p>
               <p class="mt-1 font-semibold text-slate-800 tabular-nums">
                 {{ selectedAppItem.item.mooe === null ? '—' : formatPHP(selectedAppItem.item.mooe) }}
               </p>
@@ -1376,6 +1756,63 @@ function recordAPPApproval(action: APPApprovalAction): void {
             </div>
           </div>
 
+          <!-- EDIT RA 12009 APP FIELDS (DRAFT ONLY) -->
+          <div v-if="isEditingAppItem && editAppItemForm" class="space-y-3 rounded-xl border border-brand-200 bg-brand-50/30 p-4">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-brand-800">
+              Edit RA 12009 APP Fields (HOP-QR-PRO-002)
+            </h4>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label class="text-xs font-medium text-slate-700">PAP Code
+                <input v-model="editAppItemForm.papCode" type="text" class="drmc-input mt-1 text-xs" />
+              </label>
+              <label class="text-xs font-medium text-slate-700">Object Code (UACS)
+                <input v-model="editAppItemForm.objectCode" type="text" class="drmc-input mt-1 text-xs" />
+              </label>
+              <label class="text-xs font-medium text-slate-700">Criteria for Bid Evaluation
+                <select v-model="editAppItemForm.bidEvaluationCriteria" class="drmc-input mt-1 text-xs">
+                  <option :value="null">Select criteria</option>
+                  <option value="LCRB">Lowest Calculated and Responsive Bid (LCRB)</option>
+                  <option value="MEARB">Most Economically Advantageous Responsive Bid (MEARB)</option>
+                  <option value="MARB/HRRB">Most Advantageous / Highest Rated Responsive Bid (MARB/HRRB)</option>
+                  <option value="LCCRB">Lowest Comparative or Competitive Responsive Bid (LCCRB)</option>
+                </select>
+              </label>
+              <label class="text-xs font-medium text-slate-700">Procurement Strategy / Tools
+                <input
+                  v-model="editAppItemForm.procurementStrategyTools"
+                  type="text"
+                  placeholder="e.g., Framework Agreement, Pooled Procurement, LCA/LCCA"
+                  class="drmc-input mt-1 text-xs"
+                />
+              </label>
+              <label class="text-xs font-medium text-slate-700">MOOE (PhP)
+                <input v-model.number="editAppItemForm.mooe" type="number" step="0.01" min="0" class="drmc-input mt-1 text-xs" />
+              </label>
+              <label class="text-xs font-medium text-slate-700">Capital Outlay (PhP)
+                <input v-model.number="editAppItemForm.capitalOutlay" type="number" step="0.01" min="0" class="drmc-input mt-1 text-xs" />
+              </label>
+              <label class="flex items-center gap-2 pt-2 text-xs font-medium text-slate-700">
+                <input v-model="editAppItemForm.isEarlyProcurementActivity" type="checkbox" class="h-4 w-4 rounded border-slate-300" />
+                Early Procurement Activity (EPA)
+              </label>
+              <label class="flex items-center gap-2 pt-2 text-xs font-medium text-slate-700">
+                <input v-model="editAppItemForm.isPSDBMCSE" type="checkbox" class="h-4 w-4 rounded border-slate-300" />
+                PS-DBM Common-Use Supplies &amp; Equipment (CSE)
+              </label>
+              <label class="text-xs font-medium text-slate-700 sm:col-span-2">Remarks
+                <textarea v-model="editAppItemForm.remarks" rows="2" class="drmc-input mt-1 text-xs" />
+              </label>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" class="drmc-btn-secondary px-3 py-1.5 text-xs" @click="isEditingAppItem = false">
+                Cancel
+              </button>
+              <button type="button" :disabled="isSavingAppItem" class="drmc-btn-primary px-3 py-1.5 text-xs" @click="saveAppItemEdit">
+                {{ isSavingAppItem ? 'Saving...' : 'Save Changes' }}
+              </button>
+            </div>
+          </div>
+
           <!-- SOURCE PPMPS -->
           <div>
             <h4 class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -1424,11 +1861,21 @@ function recordAPPApproval(action: APPApprovalAction): void {
           </div>
         </div>
 
-        <div class="flex justify-end border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+        <div class="flex justify-between gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+          <div>
+            <button
+              v-if="app && app.status === 'Draft' && isAPPPreparer && !isEditingAppItem"
+              type="button"
+              class="drmc-btn-primary px-4 py-2 text-sm"
+              @click="startEditingAppItem"
+            >
+              Edit RA 12009 Fields
+            </button>
+          </div>
           <button
             type="button"
             class="drmc-btn-secondary px-4 py-2 text-sm"
-            @click="selectedAppItem = null"
+            @click="closeAppItemModal"
           >
             Close
           </button>

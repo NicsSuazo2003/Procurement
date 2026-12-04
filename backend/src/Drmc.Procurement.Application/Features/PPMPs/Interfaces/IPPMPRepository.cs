@@ -14,6 +14,7 @@ public interface IPPMPRepository
     Task<PPMP?> GetForApprovalAsync(
         int ppmpId,
         int departmentId,
+        int? sectionId,
         CancellationToken cancellationToken = default);
 
     Task<PPMP?> GetForReviewAsync(

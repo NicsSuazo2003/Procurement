@@ -55,6 +55,12 @@ export const planningLifecycleApiService = {
       body: JSON.stringify({}),
     })
   },
+  recommendAPPByCAO(id: number): Promise<APPDetailApi> {
+    return apiRequest<APPDetailApi>(`/APPs/${id}/cao-recommend`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+  },
   recommendAPP(id: number): Promise<APPDetailApi> {
     return apiRequest<APPDetailApi>(`/APPs/${id}/recommend`, {
       method: 'POST',

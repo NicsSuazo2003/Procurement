@@ -19,15 +19,47 @@ public sealed class UpdatePPMPHandler(
         CancellationToken cancellationToken = default)
     {
         var request = command.Request;
-        var ppmp = await ppmpRepository.GetForUpdateAsync(command.Id, cancellationToken);
+        var isEndUserRevision = command.DepartmentId.HasValue || command.SectionId.HasValue;
+        if (isEndUserRevision &&
+            (!command.DepartmentId.HasValue || !command.SectionId.HasValue))
+        {
+            throw new InvalidOperationException(
+                "Your department and assigned sub-unit are required to revise this PPMP.");
+        }
+
+        if (isEndUserRevision &&
+            !await referenceRepository.HasActiveRoleAsync(
+                command.ChangedBy,
+                "End-user",
+                cancellationToken))
+        {
+            throw new InvalidOperationException("Only the submitting End-user can revise this PPMP.");
+        }
+
+        var ppmp = isEndUserRevision
+            ? await ppmpRepository.GetForSubmissionAsync(
+                command.Id,
+                command.ChangedBy,
+                command.DepartmentId!.Value,
+                cancellationToken)
+            : await ppmpRepository.GetForUpdateAsync(command.Id, cancellationToken);
         if (ppmp == null)
         {
             throw new InvalidOperationException($"PPMP with ID {command.Id} was not found.");
         }
 
-        if (ppmp.Status != "Under Review")
+        if (isEndUserRevision &&
+            ppmp.Status is not ("Returned by Unit Head" or "Returned by PBDC"))
         {
-            throw new InvalidOperationException("Only PPMPs under Procurement review can be updated.");
+            throw new InvalidOperationException(
+                "Only PPMPs returned by the Unit Head or PBDC can be revised by the submitting End-user.");
+        }
+
+        if (!isEndUserRevision &&
+            ppmp.Status is not ("Under Review" or "Returned by PBDC"))
+        {
+            throw new InvalidOperationException(
+                "Only PPMPs under Procurement review or returned by PBDC can be updated.");
         }
 
         if (request.Items == null || request.Items.Count == 0)
@@ -35,9 +67,17 @@ public sealed class UpdatePPMPHandler(
             throw new InvalidOperationException("A PPMP must contain at least one item.");
         }
 
-        if (await referenceRepository.GetActiveUserAsync(command.ChangedBy, cancellationToken) == null)
+        var user = await referenceRepository.GetActiveUserAsync(command.ChangedBy, cancellationToken);
+        if (user == null)
         {
             throw new InvalidOperationException("The selected user does not exist or is inactive.");
+        }
+
+        if (isEndUserRevision &&
+            (user.DepartmentId != command.DepartmentId || user.SectionId != command.SectionId))
+        {
+            throw new InvalidOperationException(
+                "You can only revise PPMPs for your assigned unit and sub-unit.");
         }
 
         if (string.IsNullOrWhiteSpace(request.Reason))
@@ -99,6 +139,15 @@ public sealed class UpdatePPMPHandler(
             .Select(allocation => allocation.SectionId)
             .Distinct()
             .ToHashSet();
+        if (isEndUserRevision &&
+            request.Items
+                .SelectMany(item => item.SectionAllocations ?? [])
+                .Any(allocation => allocation.SectionId != command.SectionId!.Value))
+        {
+            throw new InvalidOperationException(
+                "This PPMP must remain allocated exclusively to your assigned sub-unit.");
+        }
+
         var validSectionIds = await referenceRepository.GetActiveDepartmentSectionIdsAsync(
             ppmp.DepartmentId,
             submittedSectionIds,
@@ -114,6 +163,54 @@ public sealed class UpdatePPMPHandler(
             validSectionIds,
             cancellationToken);
 
+        var teamAllocationsByItem = request.Items
+            .Select(GetTeamAllocations)
+            .ToArray();
+
+        for (var index = 0; index < teamAllocationsByItem.Length; index++)
+        {
+            var allocations = teamAllocationsByItem[index];
+            if (allocations.GroupBy(allocation => allocation.TeamId).Any(group => group.Count() > 1))
+            {
+                throw new InvalidOperationException(
+                    $"Item '{request.Items[index].ItemDescription}' contains duplicate team allocations.");
+            }
+
+            if (allocations.Any(allocation =>
+                    allocation.Quantity <= 0 ||
+                    decimal.Round(allocation.Quantity, 2) != allocation.Quantity))
+            {
+                throw new InvalidOperationException(
+                    "Team allocation quantities must be positive and have no more than two decimal places.");
+            }
+
+            if (allocations.Count > 0 &&
+                allocations.Sum(allocation => allocation.Quantity) != request.Items[index].Quantity)
+            {
+                throw new InvalidOperationException(
+                    $"Team allocation quantities for '{request.Items[index].ItemDescription}' must equal its total quantity.");
+            }
+        }
+
+        var submittedTeamIds = teamAllocationsByItem
+            .SelectMany(allocations => allocations)
+            .Select(allocation => allocation.TeamId)
+            .Distinct()
+            .ToHashSet();
+        if (isEndUserRevision)
+        {
+            var validTeamIds = await referenceRepository.GetActiveTeamIdsForSectionAsync(
+                ppmp.DepartmentId,
+                command.SectionId!.Value,
+                submittedTeamIds,
+                cancellationToken);
+            if (submittedTeamIds.Except(validTeamIds).Any())
+            {
+                throw new InvalidOperationException(
+                    "One or more selected teams do not belong to your assigned unit.");
+            }
+        }
+
         var oldBudget = ppmp.EstimatedBudget;
         decimal newBudget = 0;
         var history = new PPMPChangeHistory
@@ -127,9 +224,13 @@ public sealed class UpdatePPMPHandler(
         var changedItemCount = 0;
         var removedAllocations = new List<PPMPSectionAllocation>();
 
-        foreach (var itemRequest in request.Items)
+        for (var index = 0; index < request.Items.Count; index++)
         {
-            var updatedItem = BuildUpdatedItem(itemRequest, catalogueItems);
+            var itemRequest = request.Items[index];
+            var updatedItem = BuildUpdatedItem(
+                itemRequest,
+                teamAllocationsByItem[index],
+                catalogueItems);
             newBudget += updatedItem.EstimatedBudget;
 
             var existingItem = itemRequest.PPMPItemId.HasValue
@@ -143,7 +244,9 @@ public sealed class UpdatePPMPHandler(
                     allocation.Section.SectionName))
                 ?? new Dictionary<int, (decimal Quantity, string SectionCode, string SectionName)>();
 
-            var itemChanged = existingItem == null || HasItemChanged(existingItem, updatedItem);
+            var itemChanged = existingItem == null ||
+                HasItemChanged(existingItem, updatedItem) ||
+                HasTeamAllocationsChanged(existingItem, updatedItem);
             var allocationChanged = existingItem != null &&
                 (existingItem.SectionAllocations.Count != itemRequest.SectionAllocations.Count ||
                  itemRequest.SectionAllocations.Any(allocation =>
@@ -178,6 +281,7 @@ public sealed class UpdatePPMPHandler(
                     Quantity = allocation.Quantity
                 })
                 .ToList();
+            existingItem.TeamAllocations = updatedItem.TeamAllocations;
         }
 
         var requestedItemIds = request.Items
@@ -213,7 +317,19 @@ public sealed class UpdatePPMPHandler(
 
         history.UpdatedBudget = newBudget;
         ppmp.EstimatedBudget = newBudget;
-        ppmp.Status = "Updated";
+        if (isEndUserRevision)
+        {
+            ppmp.Status = "For Unit Head Approval";
+            ppmp.SubmittedAt = DateTime.UtcNow;
+        }
+        else
+        {
+            ppmp.Status = "Updated";
+        }
+        if (string.Equals(ppmp.PBDCStatus, "Returned", StringComparison.OrdinalIgnoreCase))
+        {
+            ppmp.PBDCStatus = "Submitted";
+        }
         ppmp.UpdatedAt = DateTime.UtcNow;
 
         await ppmpRepository.SaveUpdateAsync(
@@ -223,7 +339,13 @@ public sealed class UpdatePPMPHandler(
             history,
             cancellationToken);
 
-        var result = await readRepository.GetByIdAsync(command.Id, null, cancellationToken);
+        var result = isEndUserRevision
+            ? await readRepository.GetByIdForSectionAsync(
+                command.Id,
+                command.DepartmentId,
+                command.SectionId,
+                cancellationToken)
+            : await readRepository.GetByIdAsync(command.Id, null, cancellationToken);
         if (result == null)
         {
             throw new InvalidOperationException("PPMP was updated, but its details could not be retrieved.");
@@ -234,6 +356,7 @@ public sealed class UpdatePPMPHandler(
 
     private static PPMPItem BuildUpdatedItem(
         UpdatePPMPItemRequest request,
+        IReadOnlyCollection<PPMPItemTeamAllocationRequest> teamAllocations,
         IReadOnlyDictionary<int, Domain.Entities.Procurement.Item> catalogueItems)
     {
         if (request.Quantity <= 0 || request.UnitPrice < 0)
@@ -352,10 +475,11 @@ public sealed class UpdatePPMPHandler(
             throw new InvalidOperationException($"Section allocations for '{description}' must equal the total item quantity.");
         }
 
-        return new PPMPItem
+        var updatedItem = new PPMPItem
         {
             ItemId = request.ItemId,
             CategoryId = request.CategoryId,
+            TeamId = teamAllocations.FirstOrDefault()?.TeamId ?? request.TeamId,
             ItemCode = itemCode,
             ItemDescription = description,
             ItemType = itemType,
@@ -375,6 +499,47 @@ public sealed class UpdatePPMPHandler(
             UnitPrice = request.UnitPrice,
             EstimatedBudget = request.Quantity * request.UnitPrice
         };
+
+        foreach (var allocation in teamAllocations)
+        {
+            updatedItem.TeamAllocations.Add(new PPMPItemTeamAllocation
+            {
+                TeamId = allocation.TeamId,
+                Quantity = allocation.Quantity
+            });
+        }
+
+        return updatedItem;
+    }
+
+    private static IReadOnlyCollection<PPMPItemTeamAllocationRequest> GetTeamAllocations(
+        UpdatePPMPItemRequest request) =>
+        request.TeamAllocations.Count > 0
+            ? request.TeamAllocations
+            : request.TeamId.HasValue
+                ? [new PPMPItemTeamAllocationRequest
+                {
+                    TeamId = request.TeamId.Value,
+                    Quantity = request.Quantity
+                }]
+                : [];
+
+    private static bool HasTeamAllocationsChanged(PPMPItem current, PPMPItem updated)
+    {
+        var currentAllocations = current.TeamAllocations.Count > 0
+            ? current.TeamAllocations
+            : current.TeamId.HasValue
+                ? [new PPMPItemTeamAllocation
+                {
+                    TeamId = current.TeamId.Value,
+                    Quantity = current.Quantity
+                }]
+                : [];
+        return currentAllocations.Count != updated.TeamAllocations.Count ||
+            currentAllocations.Any(allocation =>
+                !updated.TeamAllocations.Any(updatedAllocation =>
+                    updatedAllocation.TeamId == allocation.TeamId &&
+                    updatedAllocation.Quantity == allocation.Quantity));
     }
 
     private static bool IsValidProcurementMonth(string? value) =>

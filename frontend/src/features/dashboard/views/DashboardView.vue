@@ -12,12 +12,17 @@ import {
   Calendar,
   Building2,
   FileText,
+  FileEdit,
+  Layers,
 } from '@lucide/vue'
 
+import { useAuthStore } from '@/stores/auth'
 import { ppmpApiService } from '@/features/ppmp-app/services/ppmpApiService'
+import { countStatuses } from '@/shared/utilities/ppmpUiHelpers'
 import type { PPMPListApi } from '@/features/ppmp-app/models/ppmp-api.types'
 
 const router = useRouter()
+const authStore = useAuthStore()
 
 const ppmpRecords = ref<PPMPListApi[]>([])
 const summary = ref({
@@ -36,52 +41,285 @@ function normalizeStatus(status: string): string {
   return status.trim().toLowerCase()
 }
 
-const completionRate = computed(() => {
-  if (!summary.value.total) return 0
-  return Math.round((summary.value.completedReview / summary.value.total) * 100)
-})
+const isProcurementOrAdmin = computed(() =>
+  authStore.hasAnyRole(['Procurement Staff', 'System Administrator']),
+)
+const isUnitHead = computed(() => authStore.hasRole('Unit Head'))
+const isPBDC = computed(() => authStore.hasRole('PBDC'))
+const isExecutiveOversight = computed(() =>
+  authStore.hasAnyRole([
+    'Bids and Awards Committee Secretariat',
+    'Chief Administrative Officer',
+    'Bids and Awards Committee Chairperson',
+    'BAC',
+    'Head of the Procuring Entity',
+    'Medical Center Chief',
+  ]),
+)
 
-const summaryCards = computed(() => [
-  {
-    title: 'Total PPMPs',
-    value: summary.value.total,
-    subtitle: 'Across accessible planning years',
-    badge: null,
-    icon: ClipboardList,
-    iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
-    accentBorder: 'hover:border-blue-300',
-  },
-  {
-    title: 'Pending Review',
-    value: summary.value.awaitingAction,
-    subtitle: 'Awaiting or undergoing Procurement review',
-    badge: summary.value.awaitingAction > 0 ? 'Action needed' : null,
-    badgeColor: 'bg-amber-50 text-amber-700 ring-amber-600/20',
-    icon: Clock3,
-    iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
-    accentBorder: 'hover:border-amber-300',
-  },
-  {
-    title: 'Reviewed',
-    value: summary.value.completedReview,
-    subtitle: `${completionRate.value}% of total submissions reviewed`,
-    badge: null,
-    icon: CheckCircle2,
-    iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
-    accentBorder: 'hover:border-emerald-300',
-  },
-  {
-    title: 'For Reconsideration',
-    value: null,
-    subtitle: 'Returned items requiring unit revision',
-    badge: 'Coming Soon',
-    badgeColor: 'bg-slate-100 text-slate-600 ring-slate-500/20',
-    icon: AlertCircle,
-    iconBg: 'bg-slate-100 text-slate-500 ring-slate-500/10',
-    accentBorder: 'border-dashed border-slate-200',
-    isDisabled: true,
-  },
-])
+interface DashboardSummaryCard {
+  title: string
+  value: number
+  subtitle: string
+  badge: string | null
+  badgeColor?: string
+  icon: typeof ClipboardList
+  iconBg: string
+  accentBorder: string
+}
+
+const summaryCards = computed<DashboardSummaryCard[]>(() => {
+  const byStatus = summary.value.byStatus
+  const total = summary.value.total
+  const consolidatedCount = countStatuses(byStatus, ['Reviewed', 'Approved by PBDC', 'Included in APP'])
+  const consolidatedRate = total > 0 ? Math.round((consolidatedCount / total) * 100) : 0
+
+  if (isProcurementOrAdmin.value) {
+    const awaitingProcurement = countStatuses(byStatus, [
+      'Approved by Unit Head',
+      'Under Review',
+      'Updated',
+    ])
+    const returnedCount = countStatuses(byStatus, ['Returned by Unit Head', 'Returned by PBDC'])
+    return [
+      {
+        title: 'Total PPMPs',
+        value: total,
+        subtitle: 'Across all accessible planning years',
+        badge: null,
+        icon: ClipboardList,
+        iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
+        accentBorder: 'hover:border-blue-300',
+      },
+      {
+        title: 'Awaiting Procurement Review',
+        value: awaitingProcurement,
+        subtitle: 'Endorsed by Unit Heads or currently under review',
+        badge: awaitingProcurement > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+        icon: Clock3,
+        iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
+        accentBorder: 'hover:border-amber-300',
+      },
+      {
+        title: 'Returned for Revision',
+        value: returnedCount,
+        subtitle: 'Returned by Unit Head or PBDC for adjustments',
+        badge: returnedCount > 0 ? 'Needs revision' : null,
+        badgeColor: 'bg-rose-50 text-rose-800 ring-rose-600/20',
+        icon: AlertCircle,
+        iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
+        accentBorder: 'hover:border-rose-300',
+      },
+      {
+        title: 'Reviewed / Consolidated',
+        value: consolidatedCount,
+        subtitle: `${consolidatedRate}% reviewed or consolidated into APP`,
+        badge: null,
+        icon: CheckCircle2,
+        iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+        accentBorder: 'hover:border-emerald-300',
+      },
+    ]
+  }
+
+  if (isUnitHead.value) {
+    const awaitingApproval = countStatuses(byStatus, ['For Unit Head Approval'])
+    const returnedByUnitHead = countStatuses(byStatus, ['Returned by Unit Head'])
+    const endorsedCount = countStatuses(byStatus, [
+      'Approved by Unit Head',
+      'Under Review',
+      'Updated',
+      'Reviewed',
+      'Approved by PBDC',
+      'Included in APP',
+    ])
+    return [
+      {
+        title: 'Unit PPMPs',
+        value: total,
+        subtitle: 'Submissions within your department',
+        badge: null,
+        icon: ClipboardList,
+        iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
+        accentBorder: 'hover:border-blue-300',
+      },
+      {
+        title: 'Awaiting Your Approval',
+        value: awaitingApproval,
+        subtitle: 'Submitted by end-users for Unit Head sign-off',
+        badge: awaitingApproval > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+        icon: Clock3,
+        iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
+        accentBorder: 'hover:border-amber-300',
+      },
+      {
+        title: 'Returned by Unit Head',
+        value: returnedByUnitHead,
+        subtitle: 'Awaiting corrections from submitting end-users',
+        badge: null,
+        icon: AlertCircle,
+        iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
+        accentBorder: 'hover:border-rose-300',
+      },
+      {
+        title: 'Approved & Endorsed',
+        value: endorsedCount,
+        subtitle: 'Cleared for Procurement review and APP consolidation',
+        badge: null,
+        icon: CheckCircle2,
+        iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+        accentBorder: 'hover:border-emerald-300',
+      },
+    ]
+  }
+
+  if (isPBDC.value) {
+    const awaitingPbdc = countStatuses(byStatus, ['Reviewed'])
+    const returnedPbdc = countStatuses(byStatus, ['Returned by PBDC'])
+    const approvedPbdc = countStatuses(byStatus, ['Approved by PBDC', 'Included in APP'])
+    return [
+      {
+        title: 'Total PPMPs',
+        value: total,
+        subtitle: 'Across accessible planning years',
+        badge: null,
+        icon: ClipboardList,
+        iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
+        accentBorder: 'hover:border-blue-300',
+      },
+      {
+        title: 'Awaiting PBDC Reconciliation',
+        value: awaitingPbdc,
+        subtitle: 'Reviewed PPMPs ready for WFP budget alignment',
+        badge: awaitingPbdc > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+        icon: Clock3,
+        iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
+        accentBorder: 'hover:border-amber-300',
+      },
+      {
+        title: 'Returned by PBDC',
+        value: returnedPbdc,
+        subtitle: 'Returned for budget or item revisions',
+        badge: null,
+        icon: AlertCircle,
+        iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
+        accentBorder: 'hover:border-rose-300',
+      },
+      {
+        title: 'PBDC Approved / In APP',
+        value: approvedPbdc,
+        subtitle: 'Reconciled with WFP and ready for or in APP',
+        badge: null,
+        icon: CheckCircle2,
+        iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+        accentBorder: 'hover:border-emerald-300',
+      },
+    ]
+  }
+
+  if (isExecutiveOversight.value) {
+    const pbdcApproved = countStatuses(byStatus, ['Approved by PBDC'])
+    const inApp = countStatuses(byStatus, ['Included in APP'])
+    return [
+      {
+        title: 'Total PPMPs',
+        value: total,
+        subtitle: 'Across accessible planning years',
+        badge: null,
+        icon: ClipboardList,
+        iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
+        accentBorder: 'hover:border-blue-300',
+      },
+      {
+        title: 'PBDC Approved',
+        value: pbdcApproved,
+        subtitle: 'Budget-aligned PPMPs ready for APP inclusion',
+        badge: null,
+        icon: CheckCircle2,
+        iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+        accentBorder: 'hover:border-emerald-300',
+      },
+      {
+        title: 'Included in APP',
+        value: inApp,
+        subtitle: 'Consolidated into Annual Procurement Plans',
+        badge: null,
+        icon: Layers,
+        iconBg: 'bg-teal-50 text-teal-700 ring-teal-600/10',
+        accentBorder: 'hover:border-teal-300',
+      },
+    ]
+  }
+
+  // End-user / Unit Coordinator: only cards relevant to their own unit's PPMPs.
+  const draftsCount = countStatuses(byStatus, ['Draft'])
+  const returnedForUnit = countStatuses(byStatus, ['Returned by Unit Head', 'Returned by PBDC'])
+  const inReviewPipeline = countStatuses(byStatus, [
+    'For Unit Head Approval',
+    'Approved by Unit Head',
+    'Under Review',
+    'Updated',
+  ])
+
+  const endUserCards: DashboardSummaryCard[] = [
+    {
+      title: 'My Unit PPMPs',
+      value: total,
+      subtitle: 'Total PPMPs created by your unit',
+      badge: null,
+      icon: ClipboardList,
+      iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
+      accentBorder: 'hover:border-blue-300',
+    },
+    {
+      title: 'Drafts',
+      value: draftsCount,
+      subtitle: 'Not yet submitted to your Unit Head',
+      badge: null,
+      icon: FileEdit,
+      iconBg: 'bg-slate-100 text-slate-600 ring-slate-600/10',
+      accentBorder: 'hover:border-slate-300',
+    },
+    ...(returnedForUnit > 0
+      ? [
+          {
+            title: 'Needs Your Revision',
+            value: returnedForUnit,
+            subtitle: 'Returned by your Unit Head or PBDC for corrections',
+            badge: 'Action needed',
+            badgeColor: 'bg-rose-50 text-rose-800 ring-rose-600/20',
+            icon: AlertCircle,
+            iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
+            accentBorder: 'hover:border-rose-300',
+          },
+        ]
+      : [
+          {
+            title: 'In Approval & Review',
+            value: inReviewPipeline,
+            subtitle: 'Submitted and progressing through sign-off & review',
+            badge: null,
+            icon: Clock3,
+            iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
+            accentBorder: 'hover:border-amber-300',
+          },
+        ]),
+    {
+      title: 'Reviewed / Included in APP',
+      value: consolidatedCount,
+      subtitle: `${consolidatedRate}% of your unit submissions cleared`,
+      badge: null,
+      icon: CheckCircle2,
+      iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
+      accentBorder: 'hover:border-emerald-300',
+    },
+  ]
+
+  return endUserCards
+})
 
 const recentPPMPs = computed(() => ppmpRecords.value)
 
@@ -193,14 +431,11 @@ async function loadDashboardData(isManualRefresh = false): Promise<void> {
 }
 
 function handleRowClick(ppmpId: string | number) {
-  // Adjust route path to match your router configuration
-  router.push({ name: 'ppmp-detail', params: { id: ppmpId } }).catch(() => {
-    // Fallback if route name differs
-  })
+  void router.push({ name: 'ppmp-details', params: { id: ppmpId } })
 }
 
 function handleViewAll() {
-  router.push({ name: 'ppmp-list' }).catch(() => {})
+  void router.push({ name: 'ppmp' })
 }
 
 onMounted(() => loadDashboardData(false))
@@ -277,14 +512,16 @@ onMounted(() => loadDashboardData(false))
       <!-- Loaded State -->
       <div
         v-else
-        class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        :class="[
+          'grid grid-cols-1 gap-4 sm:grid-cols-2',
+          summaryCards.length === 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-4',
+        ]"
       >
         <div
           v-for="card in summaryCards"
           :key="card.title"
           :class="[
-            'group relative flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all duration-150',
-            card.isDisabled ? 'bg-slate-50/50' : 'hover:-translate-y-0.5 hover:shadow-md',
+            'group relative flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md',
             card.accentBorder,
           ]"
         >
@@ -297,21 +534,12 @@ onMounted(() => loadDashboardData(false))
               </div>
 
               <div class="mt-2.5 flex items-baseline gap-2.5">
-                <p
-                  v-if="card.value !== null"
-                  class="text-3xl font-bold tracking-tight text-slate-900 tabular-nums"
-                >
+                <p class="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
                   {{ card.value.toLocaleString('en-PH') }}
                 </p>
-                <span
-                  v-else
-                  class="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-inset ring-slate-500/15"
-                >
-                  Not Available
-                </span>
 
                 <span
-                  v-if="card.badge && card.value !== null"
+                  v-if="card.badge"
                   :class="[
                     'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset',
                     card.badgeColor,
@@ -328,7 +556,7 @@ onMounted(() => loadDashboardData(false))
                 card.iconBg,
               ]"
             >
-              <component :is="card.icon" :size="20" />
+              <component :is="card.icon" :size="20" aria-hidden="true" />
             </div>
           </div>
 

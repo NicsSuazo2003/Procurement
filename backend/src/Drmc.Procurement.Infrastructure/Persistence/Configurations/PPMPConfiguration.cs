@@ -16,6 +16,9 @@ public class PPMPConfiguration : IEntityTypeConfiguration<PPMP>
             .HasMaxLength(50)
             .IsRequired();
         builder.Property(p => p.PPMPNumber).HasMaxLength(100);
+        builder.Property(p => p.IsAddendum)
+            .HasDefaultValue(false)
+            .IsRequired();
         builder.Property(p => p.PlanType)
             .HasMaxLength(20)
             .HasDefaultValue("Indicative")

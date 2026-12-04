@@ -33,13 +33,10 @@ public sealed class ReconcilePPMPWithPBDCHandler(
             command.ReconciledBy,
             "PBDC",
             cancellationToken);
-        var isProcurementStaff = await referenceRepository.IsActiveProcurementStaffAsync(
-            command.ReconciledBy,
-            cancellationToken);
-        if (!isPbdc && !isProcurementStaff)
+        if (!isPbdc)
         {
             throw new InvalidOperationException(
-                "Only PBDC or Procurement Staff can reconcile a PPMP with the WFP.");
+                "Only PBDC can reconcile a PPMP with the WFP.");
         }
 
         var request = command.Request;
@@ -57,6 +54,7 @@ public sealed class ReconcilePPMPWithPBDCHandler(
         }
 
         ppmp.PPMPNumber = request.PPMPNumber?.Trim();
+        ppmp.IsAddendum = request.IsAddendum;
         ppmp.PlanType = request.PlanType;
         ppmp.PBDCRecordNumber = request.PBDCRecordNumber?.Trim();
         ppmp.ApprovedWFPBudget = request.ApprovedWFPBudget;

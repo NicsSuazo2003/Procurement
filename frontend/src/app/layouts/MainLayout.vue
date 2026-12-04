@@ -16,7 +16,6 @@ import {
   FileSpreadsheet,
   FileSearch,
   CheckSquare,
-  Building2,
   ChevronLeft,
   ChevronRight,
 } from '@lucide/vue'
@@ -54,6 +53,19 @@ const isProcurementOrAdmin = computed(() =>
   ]),
 )
 
+const canAccessAPPManagement = computed(() =>
+  authStore.hasAnyRole([
+    'Procurement Staff',
+    'System Administrator',
+    'Bids and Awards Committee Secretariat',
+    'Chief Administrative Officer',
+    'Bids and Awards Committee Chairperson',
+    'BAC',
+    'Head of the Procuring Entity',
+    'Medical Center Chief',
+  ]),
+)
+
 const isEndUser = computed(() =>
   authStore.hasRole('End-user'),
 )
@@ -63,7 +75,7 @@ const isUnitHead = computed(() =>
 )
 
 const isTeamManager = computed(() =>
-  authStore.hasAnyRole(['Unit PPMP Coordinator', 'System Administrator']),
+  authStore.hasAnyRole(['Unit PPMP Coordinator', 'System Administrator', 'End-user']),
 )
 
 const isProcurementStaff = computed(() =>
@@ -100,7 +112,7 @@ const navSections = computed(() => [
     title: 'Procurement Planning',
     items: [
       {
-        label: 'Procurement Requests',
+        label: 'PPMP Submissions',
         to: '/ppmp',
         icon: ClipboardList,
         visible: true,
@@ -124,37 +136,31 @@ const navSections = computed(() => [
         badgeAria: `${procurementPendingCount.value} PPMP(s) awaiting Procurement review`,
       },
       {
-        label: 'Annual Procurement Plans',
-        to: '/app',
-        icon: FileSpreadsheet,
-        visible: isProcurementOrAdmin.value,
-        badge: 0,
-        badgeAria: '',
-      },
-      {
-        label: 'Planning Lifecycle',
+        label: 'PBDC Reconciliation',
         to: '/planning-lifecycle',
         icon: ClipboardList,
         visible: authStore.hasAnyRole([
           'PBDC',
           'Procurement Staff',
           'System Administrator',
-          'Bids and Awards Committee Secretariat',
-          'Bids and Awards Committee Chairperson',
-          'Head of the Procuring Entity',
-          'BAC',
-          'Medical Center Chief',
-          'End-user',
-          'Unit Head',
         ]),
         badge: 0,
         badgeAria: '',
       },
       {
+        label: 'Annual Procurement Plans',
+        to: '/app',
+        icon: FileSpreadsheet,
+        visible: canAccessAPPManagement.value,
+        badge: 0,
+        badgeAria: '',
+      },
+      {
+        // Hidden until Part 2 Steps 3-4 (PR + Pre-Procurement) and Part 3 (Bidding SOP) backend endpoints are built.
         label: 'Procurement Projects',
         to: '/procurement-projects',
         icon: FolderKanban,
-        visible: isProcurementOrAdmin.value,
+        visible: false,
         badge: 0,
         badgeAria: '',
       },
@@ -180,7 +186,7 @@ const navSections = computed(() => [
         badgeAria: '',
       },
       {
-        label: 'Department Teams',
+        label: 'Unit Teams',
         to: '/ppmp/teams',
         icon: Users,
         visible: isTeamManager.value,
@@ -207,6 +213,12 @@ let badgePollInterval: number | null = null
 
 function closeMobileMenu() {
   isMobileMenuOpen.value = false
+}
+
+function handleLayoutKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && isMobileMenuOpen.value) {
+    closeMobileMenu()
+  }
 }
 
 function refreshRoleBadges() {
@@ -249,6 +261,7 @@ function handleLogout() {
 
 onMounted(() => {
   window.addEventListener('drmc:unauthorized', handleUnauthorized)
+  window.addEventListener('keydown', handleLayoutKeydown)
 
   if (isUnitHead.value || isProcurementStaff.value) {
     refreshRoleBadges()
@@ -258,6 +271,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('drmc:unauthorized', handleUnauthorized)
+  window.removeEventListener('keydown', handleLayoutKeydown)
 
   if (badgePollInterval !== null) {
     window.clearInterval(badgePollInterval)
@@ -268,6 +282,14 @@ onUnmounted(() => {
 
 <template>
   <div class="min-h-screen bg-surface-muted text-slate-900">
+    <!-- Skip Link (WCAG 2.4.1) -->
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-brand-800 focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+    >
+      Skip to main content
+    </a>
+
     <!-- Mobile Sidebar Overlay -->
     <Transition name="fade">
       <div
@@ -296,13 +318,17 @@ onUnmounted(() => {
           :class="{ 'lg:justify-center': isSidebarCollapsed }"
           :title="isSidebarCollapsed ? 'DRMC Procurement System' : undefined"
         >
-          <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-lg font-bold text-white ring-1 ring-white/20 shadow-sm">
-            D
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white p-0.5 shadow-sm ring-1 ring-white/25">
+            <img
+              src="/images/DRMCLOGO.png"
+              alt="Davao Regional Medical Center logo"
+              class="h-full w-full object-contain"
+            />
           </div>
 
           <div class="min-w-0" :class="{ 'lg:hidden': isSidebarCollapsed }">
-            <h1 class="truncate text-sm font-bold tracking-tight text-white">DRMC</h1>
-            <p class="truncate text-[11px] text-brand-300/80">Procurement System</p>
+            <p class="truncate text-sm font-bold tracking-tight text-white">DRMC</p>
+            <p class="truncate text-[11px] text-brand-200">Procurement System</p>
           </div>
         </RouterLink>
 
@@ -322,7 +348,7 @@ onUnmounted(() => {
         <template v-for="section in navSections" :key="section.title">
           <div v-if="section.items.some(item => item.visible)" class="space-y-1">
             <p
-              class="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-brand-400/80"
+              class="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-brand-200"
               :class="{ 'lg:hidden': isSidebarCollapsed }"
             >
               {{ section.title }}
@@ -332,23 +358,25 @@ onUnmounted(() => {
               v-for="item in section.items.filter(i => i.visible)"
               :key="item.to"
               :to="item.to"
+              :aria-current="isNavActive(item.to) ? 'page' : undefined"
               :class="[
                 'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150',
                 isSidebarCollapsed ? 'lg:justify-center' : '',
                 isNavActive(item.to)
-                  ? 'bg-brand-700 text-white shadow-xs ring-1 ring-white/15'
-                  : 'text-brand-100/80 hover:bg-brand-900/80 hover:text-white',
+                  ? 'bg-brand-700 text-white shadow-xs ring-1 ring-white/20'
+                  : 'text-brand-100 hover:bg-brand-900/90 hover:text-white',
               ]"
               :title="isSidebarCollapsed ? item.label : undefined"
             >
               <component
                 :is="item.icon"
                 :size="18"
+                aria-hidden="true"
                 :class="[
                   'shrink-0 transition-colors',
                   isNavActive(item.to)
                     ? 'text-white'
-                    : 'text-brand-400 group-hover:text-brand-200',
+                    : 'text-brand-200 group-hover:text-white',
                 ]"
               />
 
@@ -374,23 +402,31 @@ onUnmounted(() => {
         </template>
       </nav>
 
-      <!-- Sidebar Footer -->
+      <!-- Sidebar Footer: NPC COR Seal -->
       <div
         class="shrink-0 border-t border-brand-800/70 p-4"
-        :class="{ 'lg:p-3': isSidebarCollapsed }"
+        :class="{ 'lg:p-2.5': isSidebarCollapsed }"
       >
         <div
-          class="flex items-center gap-2.5 rounded-xl bg-brand-900/60 px-3 py-2.5 ring-1 ring-inset ring-brand-800/60"
-          :class="{ 'lg:justify-center lg:px-0': isSidebarCollapsed }"
-          :title="isSidebarCollapsed ? 'Davao Regional Medical Center' : undefined"
+          class="flex items-center gap-3"
+          :class="{ 'lg:justify-center': isSidebarCollapsed }"
+          title="National Privacy Commission DPO/DPS Seal of Registration"
         >
-          <Building2 :size="16" class="shrink-0 text-brand-400" />
+          <img
+            src="/images/CORSeal-2026.png"
+            alt="National Privacy Commission DPO/DPS Seal of Registration"
+            class="h-20 w-auto shrink-0 object-contain transition-all"
+            :class="{ 'lg:h-12': isSidebarCollapsed }"
+          />
           <div class="min-w-0" :class="{ 'lg:hidden': isSidebarCollapsed }">
             <p class="truncate text-xs font-semibold text-white">
-              DRMC Procurement
+              NPC DPO / DPS
             </p>
-            <p class="truncate text-[11px] text-brand-300/75">
-              Davao Regional Medical Center
+            <p class="mt-0.5 truncate text-[11px] text-brand-200">
+              Data Privacy Registered
+            </p>
+            <p class="mt-0.5 truncate text-[10px] text-brand-300">
+              Valid until 08 July 2026
             </p>
           </div>
         </div>
@@ -428,12 +464,25 @@ onUnmounted(() => {
             <X v-else :size="20" />
           </button>
 
+          <div class="hidden shrink-0 items-center gap-1.5 sm:flex">
+            <img
+              src="/images/doh-logo.png"
+              alt="Department of Health logo"
+              class="h-8 w-8 rounded-full bg-white p-0.5 object-contain ring-1 ring-slate-200"
+            />
+            <img
+              src="/images/PROCUREMENT%20LOGO.png"
+              alt="DRMC Procurement Office logo"
+              class="h-8 w-8 rounded-full bg-white p-0.5 object-contain ring-1 ring-slate-200"
+            />
+          </div>
+
           <div class="min-w-0">
-            <h2 class="truncate text-xs font-semibold text-slate-900 sm:text-sm">
+            <p class="truncate text-xs font-semibold text-slate-900 sm:text-sm">
               Procurement Records and Monitoring System
-            </h2>
-            <p class="truncate text-[11px] text-slate-500">
-              Davao Regional Medical Center
+            </p>
+            <p class="truncate text-[11px] text-slate-600">
+              Davao Regional Medical Center · Department of Health
             </p>
           </div>
         </div>
@@ -485,7 +534,7 @@ onUnmounted(() => {
       </header>
 
       <!-- Page Content -->
-      <main class="min-w-0 flex-1 p-4 sm:p-6">
+      <main id="main-content" tabindex="-1" class="min-w-0 flex-1 p-4 focus:outline-none sm:p-6">
         <RouterView />
       </main>
     </div>

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ChevronDown,
   Printer,
+  Download,
   ChevronsUpDown,
   Eye,
   X,
@@ -20,13 +21,19 @@ import {
 
 import { useAuthStore } from '@/stores/auth'
 import { ppmpApiService } from '../services/ppmpApiService'
+import PPMPMarketScopingAndDocuments from '../components/PPMPMarketScopingAndDocuments.vue'
 import { formatPHP, getPPMPStatusStyle } from '@/shared/utilities/ppmpUiHelpers'
 
-import type { PPMPDetailApi } from '../models/ppmp-api.types'
+import type {
+  PPMPDetailApi,
+  PPMPDocumentApi,
+  PPMPMarketScopingApi,
+} from '../models/ppmp-api.types'
 import type { PPMPChangeHistoryApi } from '../models/ppmp-history.types'
 import type { PPMPStatus } from '../models/ppmp.types'
 
 interface WorkflowStageConfig {
+  key: string
   status: PPMPStatus
   activePill: string
   activeBadge: string
@@ -51,10 +58,14 @@ const changeHistory = ref<PPMPChangeHistoryApi[]>([])
 const isLoading = ref(false)
 const isLoadingChangeHistory = ref(false)
 const isSubmitting = ref(false)
+const isExporting = ref(false)
 
 const errorMessage = ref('')
 const successMessage = ref('')
 const changeHistoryError = ref('')
+const showReturnDialog = ref(false)
+const returnReason = ref('')
+const returnReasonError = ref('')
 
 // Expanded spreadsheet rows
 const expandedItems = ref<number[]>([])
@@ -86,50 +97,24 @@ const pendingConfirmAction = ref<{
 const isEndUser = computed(() => authStore.hasRole('End-user'))
 const isUnitHead = computed(() => authStore.hasRole('Unit Head'))
 const isProcurementStaff = computed(() => authStore.hasRole('Procurement Staff'))
+const isPBDC = computed(() => authStore.hasRole('PBDC'))
 const isSystemAdministrator = computed(() => authStore.hasRole('System Administrator'))
+const canAccessAPP = computed(() =>
+  authStore.hasAnyRole([
+    'Procurement Staff',
+    'System Administrator',
+    'Bids and Awards Committee Secretariat',
+    'Chief Administrative Officer',
+    'Bids and Awards Committee Chairperson',
+    'BAC',
+    'Head of the Procuring Entity',
+    'Medical Center Chief',
+  ]),
+)
 
 // --------------------------------------------------
 // PPMP INFORMATION & WORKFLOW PROGRESS
 // --------------------------------------------------
-
-const workflowStages: WorkflowStageConfig[] = [
-  {
-    status: 'Draft',
-    activePill: 'border-slate-600 bg-slate-700 text-white',
-    activeBadge: 'bg-white/20 text-white',
-    ring: 'ring-2 ring-slate-600/30 shadow-xs',
-  },
-  {
-    status: 'For Unit Head Approval',
-    activePill: 'border-amber-500 bg-amber-600 text-white',
-    activeBadge: 'bg-white/20 text-white',
-    ring: 'ring-2 ring-amber-500/35 shadow-xs',
-  },
-  {
-    status: 'Approved by Unit Head',
-    activePill: 'border-teal-600 bg-teal-600 text-white',
-    activeBadge: 'bg-white/20 text-white',
-    ring: 'ring-2 ring-teal-500/35 shadow-xs',
-  },
-  {
-    status: 'Under Review',
-    activePill: 'border-blue-600 bg-blue-600 text-white',
-    activeBadge: 'bg-white/20 text-white',
-    ring: 'ring-2 ring-blue-500/35 shadow-xs',
-  },
-  {
-    status: 'Reviewed',
-    activePill: 'border-indigo-600 bg-indigo-600 text-white',
-    activeBadge: 'bg-white/20 text-white',
-    ring: 'ring-2 ring-indigo-500/35 shadow-xs',
-  },
-  {
-    status: 'Included in APP',
-    activePill: 'border-emerald-600 bg-emerald-600 text-white',
-    activeBadge: 'bg-white/20 text-white',
-    ring: 'ring-2 ring-emerald-500/35 shadow-xs',
-  },
-]
 
 const ppmpId = computed(() => {
   const id = Number(route.params.id)
@@ -140,17 +125,105 @@ const currentStatus = computed<PPMPStatus | null>(() => {
   return (ppmp.value?.status as PPMPStatus) ?? null
 })
 
+const workflowStages = computed<WorkflowStageConfig[]>(() => {
+  const status = currentStatus.value
+  const unitHeadStatus =
+    status === 'Returned by Unit Head'
+      ? status
+      : status === 'Draft' || status === 'For Unit Head Approval' || status === null
+        ? 'For Unit Head Approval'
+        : 'Approved by Unit Head'
+  const procurementStatus =
+    status === 'Reviewed' ||
+    status === 'Approved by PBDC' ||
+    status === 'Returned by PBDC' ||
+    status === 'Included in APP'
+      ? 'Reviewed'
+      : 'Under Review'
+  const pbdcStatus = status === 'Returned by PBDC' ? status : 'Approved by PBDC'
+
+  return [
+    {
+      key: 'draft',
+      status: 'Draft',
+      activePill: 'border-slate-600 bg-slate-700 text-white',
+      activeBadge: 'bg-white/20 text-white',
+      ring: 'ring-2 ring-slate-600/30 shadow-xs',
+    },
+    {
+      key: 'unit-head-approval',
+      status: unitHeadStatus,
+      activePill: unitHeadStatus === 'Approved by Unit Head'
+        ? 'border-teal-600 bg-teal-600 text-white'
+        : 'border-amber-500 bg-amber-600 text-white',
+      activeBadge: 'bg-white/20 text-white',
+      ring: unitHeadStatus === 'Approved by Unit Head'
+        ? 'ring-2 ring-teal-500/35 shadow-xs'
+        : 'ring-2 ring-amber-500/35 shadow-xs',
+    },
+    {
+      key: 'procurement-review',
+      status: procurementStatus,
+      activePill: procurementStatus === 'Reviewed'
+        ? 'border-indigo-600 bg-indigo-600 text-white'
+        : 'border-blue-600 bg-blue-600 text-white',
+      activeBadge: 'bg-white/20 text-white',
+      ring: procurementStatus === 'Reviewed'
+        ? 'ring-2 ring-indigo-500/35 shadow-xs'
+        : 'ring-2 ring-blue-500/35 shadow-xs',
+    },
+    {
+      key: 'pbdc-approval',
+      status: pbdcStatus,
+      activePill: pbdcStatus === 'Returned by PBDC'
+        ? 'border-rose-600 bg-rose-600 text-white'
+        : 'border-cyan-700 bg-cyan-700 text-white',
+      activeBadge: 'bg-white/20 text-white',
+      ring: pbdcStatus === 'Returned by PBDC'
+        ? 'ring-2 ring-rose-500/35 shadow-xs'
+        : 'ring-2 ring-cyan-600/35 shadow-xs',
+    },
+    {
+      key: 'included-in-app',
+      status: 'Included in APP',
+      activePill: 'border-emerald-600 bg-emerald-600 text-white',
+      activeBadge: 'bg-white/20 text-white',
+      ring: 'ring-2 ring-emerald-500/35 shadow-xs',
+    },
+  ]
+})
+
 const currentStageIndex = computed(() => {
-  if (!currentStatus.value) return 0
-  if (currentStatus.value === 'Updated') return 3
-  const idx = workflowStages.findIndex((stage) => stage.status === currentStatus.value)
-  return idx >= 0 ? idx : 0
+  switch (currentStatus.value) {
+    case 'For Unit Head Approval':
+    case 'Returned by Unit Head':
+    case 'Approved by Unit Head':
+      return 1
+    case 'Under Review':
+    case 'Updated':
+    case 'Reviewed':
+      return 2
+    case 'Approved by PBDC':
+    case 'Returned by PBDC':
+      return 3
+    case 'Included in APP':
+      return 4
+    default:
+      return 0
+  }
 })
 
 const isDraft = computed(() => currentStatus.value === 'Draft')
 
-const isFinalPPMP = computed(() =>
-  currentStatus.value === 'Reviewed' || currentStatus.value === 'Included in APP',
+const isFinalPPMP = computed(() => ppmp.value?.planType === 'Final')
+
+const canOpenPbdcReconciliation = computed(() =>
+  isPBDC.value &&
+  (
+    currentStatus.value === 'Reviewed' ||
+    currentStatus.value === 'Approved by PBDC' ||
+    currentStatus.value === 'Returned by PBDC'
+  ),
 )
 
 const canEndUserSubmitToUnitHead = computed(() => isEndUser.value && isDraft.value)
@@ -159,12 +232,18 @@ const canUnitHeadApprove = computed(() =>
   isUnitHead.value && currentStatus.value === 'For Unit Head Approval',
 )
 
+const canEndUserRevise = computed(() =>
+  isEndUser.value &&
+  (currentStatus.value === 'Returned by Unit Head' || currentStatus.value === 'Returned by PBDC'),
+)
+
 const canProcurementStartReview = computed(() =>
   isProcurementStaff.value && currentStatus.value === 'Approved by Unit Head',
 )
 
 const canProcurementEdit = computed(() =>
-  isProcurementStaff.value && currentStatus.value === 'Under Review',
+  isProcurementStaff.value &&
+  (currentStatus.value === 'Under Review' || currentStatus.value === 'Returned by PBDC'),
 )
 
 const canProcurementCompleteReview = computed(() =>
@@ -172,18 +251,28 @@ const canProcurementCompleteReview = computed(() =>
   (currentStatus.value === 'Under Review' || currentStatus.value === 'Updated'),
 )
 
+const canPrepareFinalFromIndicative = computed(() =>
+  isEndUser.value &&
+  ppmp.value?.planType === 'Indicative' &&
+  (currentStatus.value === 'Approved by PBDC' || currentStatus.value === 'Included in APP'),
+)
+
 const hasAvailableActions = computed(
   () =>
     canUnitHeadApprove.value ||
+    canEndUserRevise.value ||
     canProcurementStartReview.value ||
     canProcurementEdit.value ||
     canProcurementCompleteReview.value ||
-    canEndUserSubmitToUnitHead.value,
+    canEndUserSubmitToUnitHead.value ||
+    canPrepareFinalFromIndicative.value,
 )
 
 const shouldShowChangeHistory = computed(() =>
   currentStatus.value === 'Updated' ||
   currentStatus.value === 'Reviewed' ||
+  currentStatus.value === 'Approved by PBDC' ||
+  currentStatus.value === 'Returned by PBDC' ||
   currentStatus.value === 'Included in APP' ||
   changeHistory.value.length > 0,
 )
@@ -309,6 +398,49 @@ function formatMonth(month: string): string {
 
 function printPPMP(): void {
   window.print()
+}
+
+function handleMarketScopingSaved(scoping: PPMPMarketScopingApi): void {
+  if (!ppmp.value) return
+  ppmp.value = {
+    ...ppmp.value,
+    marketScoping: scoping,
+  }
+}
+
+function handleDocumentUploaded(document: PPMPDocumentApi): void {
+  if (!ppmp.value) return
+  ppmp.value = {
+    ...ppmp.value,
+    documents: [document, ...(ppmp.value.documents ?? [])],
+  }
+}
+
+function handleDocumentDeleted(documentId: number): void {
+  if (!ppmp.value) return
+  ppmp.value = {
+    ...ppmp.value,
+    documents: (ppmp.value.documents ?? []).filter(doc => doc.ppmpDocumentId !== documentId),
+  }
+}
+
+async function exportPPMP(): Promise<void> {
+  if (!ppmp.value || isExporting.value) return
+  isExporting.value = true
+  errorMessage.value = ''
+
+  try {
+    const reference = ppmp.value.ppmpReference || `PPMP-${ppmp.value.ppmpId}`
+    await ppmpApiService.exportExcel(
+      ppmp.value.ppmpId,
+      `${reference}-HOP-QR-PRO-001.xlsx`,
+    )
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Unable to export PPMP Excel workbook.'
+  } finally {
+    isExporting.value = false
+  }
 }
 
 // --------------------------------------------------
@@ -453,6 +585,29 @@ function approvePPMP(): void {
   )
 }
 
+function openReturnForRevision(): void {
+  if (!canUnitHeadApprove.value) return
+  returnReason.value = ''
+  returnReasonError.value = ''
+  showReturnDialog.value = true
+}
+
+async function submitReturnForRevision(): Promise<void> {
+  if (!canUnitHeadApprove.value || isSubmitting.value) return
+
+  const reason = returnReason.value.trim()
+  if (!reason) {
+    returnReasonError.value = 'Enter a reason so the End-user knows what to correct.'
+    return
+  }
+
+  showReturnDialog.value = false
+  await performAction(
+    () => ppmpApiService.returnForRevision(ppmpId.value!, reason),
+    'PPMP returned to the End-user for corrections.',
+  )
+}
+
 function startProcurementReview(): void {
   if (!canProcurementStartReview.value || !ppmp.value) return
 
@@ -488,6 +643,15 @@ function editAsProcurement(): void {
 
   void router.push({
     name: 'procurement-edit-ppmp',
+    params: { id: ppmpId.value },
+  })
+}
+
+function reviseReturnedPPMP(): void {
+  if (!canEndUserRevise.value || !ppmpId.value) return
+
+  void router.push({
+    name: 'ppmp-revise',
     params: { id: ppmpId.value },
   })
 }
@@ -549,7 +713,7 @@ function formatHistoricalText(value: string | null): string {
         <p class="mt-1 text-sm text-slate-500">
           {{
             ppmp
-              ? `${ppmp.departmentName} · Fiscal Year ${ppmp.planningYear}`
+              ? `${ppmp.endUserUnitName || ppmp.departmentName} · Fiscal Year ${ppmp.planningYear}`
               : 'View and manage the details of this Project Procurement Management Plan.'
           }}
         </p>
@@ -559,11 +723,22 @@ function formatHistoricalText(value: string | null): string {
         <button
           v-if="ppmp"
           type="button"
-          :disabled="isLoading || ppmp.items.length === 0"
+          :disabled="isLoading || isExporting || ppmp.items.length === 0"
           class="drmc-btn-primary"
+          @click="exportPPMP"
+        >
+          <Download :size="16" aria-hidden="true" />
+          {{ isExporting ? 'Exporting...' : 'Export Excel (HOP-QR-PRO-001)' }}
+        </button>
+
+        <button
+          v-if="ppmp"
+          type="button"
+          :disabled="isLoading || ppmp.items.length === 0"
+          class="drmc-btn-secondary"
           @click="printPPMP"
         >
-          <Printer :size="16" />
+          <Printer :size="16" aria-hidden="true" />
           Print PPMP
         </button>
 
@@ -573,7 +748,7 @@ function formatHistoricalText(value: string | null): string {
           class="drmc-btn-secondary"
           @click="loadPPMP"
         >
-          <RefreshCw :size="16" :class="{ 'animate-spin': isLoading }" />
+          <RefreshCw :size="16" aria-hidden="true" :class="{ 'animate-spin': isLoading }" />
           Refresh
         </button>
       </div>
@@ -668,10 +843,10 @@ function formatHistoricalText(value: string | null): string {
           </span>
         </div>
 
-        <ol class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+        <ol class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           <li
             v-for="(stage, index) in workflowStages"
-            :key="stage.status"
+            :key="stage.key"
             class="flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-all"
             :class="
               index <= currentStageIndex
@@ -694,6 +869,76 @@ function formatHistoricalText(value: string | null): string {
             <span class="leading-tight">{{ stage.status }}</span>
           </li>
         </ol>
+        <div
+          v-if="canOpenPbdcReconciliation"
+          class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3"
+        >
+          <p class="text-sm text-cyan-900">
+            Procurement review is complete. Record the WFP reconciliation for this PPMP.
+          </p>
+          <RouterLink
+            :to="{ name: 'planning-lifecycle', query: { ppmpId: ppmp.ppmpId } }"
+            class="rounded-lg bg-cyan-800 px-3 py-2 text-sm font-medium text-white hover:bg-cyan-900"
+          >
+            Open PBDC / WFP Reconciliation
+          </RouterLink>
+        </div>
+
+        <div
+          v-else-if="(currentStatus === 'Approved by PBDC' || currentStatus === 'Included in APP') && canAccessAPP"
+          class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3"
+        >
+          <p class="text-sm text-emerald-900">
+            {{
+              currentStatus === 'Included in APP'
+                ? 'This PPMP has already been consolidated into an Annual Procurement Plan.'
+                : 'PBDC / WFP reconciliation is approved. Ready for APP consolidation.'
+            }}
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <template v-if="ppmp.linkedAPPs && ppmp.linkedAPPs.length > 0">
+              <RouterLink
+                v-for="linkedApp in ppmp.linkedAPPs"
+                :key="linkedApp.appId"
+                :to="{ name: 'app-detail', params: { id: linkedApp.appId } }"
+                class="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-900"
+              >
+                Open {{ linkedApp.appReference }} ({{ linkedApp.appType }})
+              </RouterLink>
+            </template>
+            <RouterLink
+              v-else
+              :to="{ name: 'app-management' }"
+              class="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-900"
+            >
+              Open Annual Procurement Plans
+            </RouterLink>
+          </div>
+        </div>
+      </section>
+
+      <section
+        v-if="currentStatus === 'Returned by Unit Head' && ppmp.unitHeadReturnReason"
+        class="print:hidden drmc-card border-rose-200 bg-rose-50/70 p-5"
+      >
+        <h2 class="text-sm font-semibold text-rose-900">
+          Corrections requested by your Unit Head
+        </h2>
+        <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-rose-800">
+          {{ ppmp.unitHeadReturnReason }}
+        </p>
+      </section>
+
+      <section
+        v-else-if="currentStatus === 'Returned by PBDC'"
+        class="print:hidden drmc-card border-rose-200 bg-rose-50/70 p-5"
+      >
+        <h2 class="text-sm font-semibold text-rose-900">
+          Returned by PBDC for Budget / WFP Alignment
+        </h2>
+        <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-rose-800">
+          {{ ppmp.pbdcRemarks || 'PBDC returned this PPMP for budget or item alignment before APP consolidation.' }}
+        </p>
       </section>
 
       <!-- PROMINENT WORKFLOW ACTIONS (SCREEN ONLY) -->
@@ -735,6 +980,26 @@ function formatHistoricalText(value: string | null): string {
             </button>
 
             <button
+              v-if="canUnitHeadApprove"
+              type="button"
+              :disabled="isSubmitting"
+              class="inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 shadow-xs transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+              @click="openReturnForRevision"
+            >
+              Return for Corrections
+            </button>
+
+            <button
+              v-if="canEndUserRevise"
+              type="button"
+              class="drmc-btn-primary"
+              @click="reviseReturnedPPMP"
+            >
+              <Pencil :size="17" />
+              Correct and Resubmit
+            </button>
+
+            <button
               v-if="canProcurementStartReview"
               type="button"
               :disabled="isSubmitting"
@@ -765,6 +1030,15 @@ function formatHistoricalText(value: string | null): string {
               <CheckCircle :size="17" />
               Complete Review
             </button>
+
+            <RouterLink
+              v-if="canPrepareFinalFromIndicative"
+              :to="{ name: 'ppmp-create', query: { fromPpmpId: ppmp.ppmpId } }"
+              class="drmc-btn-primary"
+            >
+              <ClipboardList :size="17" aria-hidden="true" />
+              Prepare Final PPMP from Indicative
+            </RouterLink>
           </div>
         </div>
 
@@ -800,7 +1074,7 @@ function formatHistoricalText(value: string | null): string {
               Unit
             </p>
             <p class="mt-1 font-semibold text-slate-900">
-              {{ ppmp.departmentName }}
+              {{ ppmp.endUserUnitName || ppmp.departmentName }}
             </p>
           </div>
 
@@ -885,6 +1159,14 @@ function formatHistoricalText(value: string | null): string {
           </div>
         </div>
       </section>
+
+      <!-- RA 12009 MARKET SCOPING FORM & SUPPORTING DOCUMENTS (SCREEN ONLY) -->
+      <PPMPMarketScopingAndDocuments
+        :ppmp="ppmp"
+        @market-scoping-saved="handleMarketScopingSaved"
+        @document-uploaded="handleDocumentUploaded"
+        @document-deleted="handleDocumentDeleted"
+      />
 
       <!-- DRAFT NOTICE (SCREEN ONLY) -->
       <section
@@ -1668,6 +1950,19 @@ function formatHistoricalText(value: string | null): string {
       >
         <!-- TOP HEADER + DOCUMENT CONTROL BOX -->
         <div class="ppmp-header">
+          <div class="flex items-center justify-center gap-2 pt-2">
+            <img
+              src="/images/doh-logo.png"
+              alt="Department of Health logo"
+              class="h-14 w-14 object-contain"
+            />
+            <img
+              src="/images/DRMCLOGO.png"
+              alt="Davao Regional Medical Center logo"
+              class="h-14 w-14 object-contain"
+            />
+          </div>
+
           <div class="ppmp-header__center">
             <div class="ppmp-header__republic">Republic of the Philippines</div>
             <div class="ppmp-header__dept">Department of Health</div>
@@ -1725,7 +2020,7 @@ function formatHistoricalText(value: string | null): string {
           <div class="ppmp-meta-row">
             <span class="ppmp-meta-label">End-User or Implementing Unit:</span>
             <span class="ppmp-meta-value ppmp-meta-value--wide">
-              {{ ppmp.departmentName || '' }}
+              {{ ppmp.endUserUnitName || ppmp.departmentName || '' }}
             </span>
           </div>
         </div>
@@ -1903,7 +2198,7 @@ function formatHistoricalText(value: string | null): string {
             <div class="ppmp-signature-role">Designation</div>
             <div class="ppmp-signature-role">{{ preparedByPosition }}</div>
             <div class="ppmp-signature-role">
-              [{{ ppmp.departmentName || 'End-User or Implementing Unit' }}]
+              [{{ ppmp.endUserUnitName || ppmp.departmentName || 'End-User or Implementing Unit' }}]
             </div>
             <div class="ppmp-signature-date">Date : _________________</div>
           </div>
@@ -2393,6 +2688,60 @@ function formatHistoricalText(value: string | null): string {
             @click="confirmPendingAction"
           >
             {{ pendingConfirmAction.confirmLabel }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- UNIT HEAD RETURN REASON MODAL -->
+  <Teleport to="body">
+    <div
+      v-if="showReturnDialog"
+      class="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-2xs"
+      @click.self="showReturnDialog = false"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Return PPMP for corrections"
+        class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+      >
+        <h3 class="text-lg font-bold text-slate-900">
+          Return PPMP for Corrections
+        </h3>
+        <p class="mt-2 text-sm leading-relaxed text-slate-600">
+          Describe the changes required. This reason will be recorded in the approval history and shown to the End-user.
+        </p>
+        <textarea
+          v-model="returnReason"
+          rows="4"
+          maxlength="1000"
+          class="drmc-input mt-4"
+          placeholder="Enter the corrections required..."
+          :aria-invalid="Boolean(returnReasonError)"
+          @input="returnReasonError = ''"
+        />
+        <p v-if="returnReasonError" class="mt-1 text-sm text-red-600">
+          {{ returnReasonError }}
+        </p>
+
+        <div class="mt-6 flex justify-end gap-2.5">
+          <button
+            type="button"
+            class="drmc-btn-secondary px-4 py-2 text-sm"
+            :disabled="isSubmitting"
+            @click="showReturnDialog = false"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="isSubmitting"
+            @click="submitReturnForRevision"
+          >
+            Return to End-user
           </button>
         </div>
       </div>

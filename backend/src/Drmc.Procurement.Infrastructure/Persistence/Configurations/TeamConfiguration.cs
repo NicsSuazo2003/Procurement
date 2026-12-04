@@ -12,10 +12,19 @@ public class TeamConfiguration : IEntityTypeConfiguration<Team>
         builder.HasKey(team => team.TeamId);
         builder.Property(team => team.TeamCode).HasMaxLength(50).IsRequired();
         builder.Property(team => team.TeamName).HasMaxLength(200).IsRequired();
-        builder.HasIndex(team => new { team.DepartmentId, team.TeamCode }).IsUnique();
+        builder.HasIndex(team => new { team.DepartmentId, team.TeamCode })
+            .IsUnique()
+            .HasFilter("[SectionId] IS NULL");
+        builder.HasIndex(team => new { team.SectionId, team.TeamCode })
+            .IsUnique()
+            .HasFilter("[SectionId] IS NOT NULL");
         builder.HasOne(team => team.Department)
             .WithMany()
             .HasForeignKey(team => team.DepartmentId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(team => team.Section)
+            .WithMany()
+            .HasForeignKey(team => team.SectionId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

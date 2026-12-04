@@ -151,7 +151,7 @@ public sealed class CompletePPMPReviewHandlerTests
     }
 
     [Fact]
-    public async Task Reconcile_RejectsUserWithoutPBDCOrProcurementRole()
+    public async Task Reconcile_RejectsProcurementStaffWithoutPBDCRole()
     {
         var repository = new FakePPMPRepository
         {
@@ -159,7 +159,7 @@ public sealed class CompletePPMPReviewHandlerTests
         };
         var handler = new ReconcilePPMPWithPBDCHandler(
             repository,
-            new FakeReferenceRepository { IsProcurementStaff = false },
+            new FakeReferenceRepository { IsProcurementStaff = true },
             new FakeReadRepository());
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -169,7 +169,7 @@ public sealed class CompletePPMPReviewHandlerTests
                 ReconciledBy: 22)));
 
         Assert.Equal(
-            "Only PBDC or Procurement Staff can reconcile a PPMP with the WFP.",
+            "Only PBDC can reconcile a PPMP with the WFP.",
             exception.Message);
         Assert.Equal(0, repository.SaveCount);
     }
@@ -188,7 +188,7 @@ public sealed class CompletePPMPReviewHandlerTests
         };
         var handler = new ReconcilePPMPWithPBDCHandler(
             repository,
-            new FakeReferenceRepository { IsProcurementStaff = true },
+            new FakeReferenceRepository { HasPbdcRole = true },
             new FakeReadRepository());
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -214,7 +214,7 @@ public sealed class CompletePPMPReviewHandlerTests
         public CancellationToken CancellationToken { get; private set; }
 
         public Task<PPMP?> GetForSubmissionAsync(int ppmpId, int userId, int departmentId, CancellationToken cancellationToken = default) => Task.FromResult<PPMP?>(null);
-        public Task<PPMP?> GetForApprovalAsync(int ppmpId, int departmentId, CancellationToken cancellationToken = default) => Task.FromResult<PPMP?>(null);
+        public Task<PPMP?> GetForApprovalAsync(int ppmpId, int departmentId, int? sectionId, CancellationToken cancellationToken = default) => Task.FromResult<PPMP?>(null);
         public Task<PPMP?> GetForReviewAsync(int ppmpId, CancellationToken cancellationToken = default)
         {
             CancellationToken = cancellationToken;
@@ -269,6 +269,7 @@ public sealed class CompletePPMPReviewHandlerTests
         public Task<IReadOnlyDictionary<int, Drmc.Procurement.Domain.Entities.Procurement.Item>> GetActiveItemsByIdsAsync(IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<int, Drmc.Procurement.Domain.Entities.Procurement.Item>>(new Dictionary<int, Drmc.Procurement.Domain.Entities.Procurement.Item>());
         public Task<IReadOnlyCollection<int>> GetActiveDepartmentSectionIdsAsync(int departmentId, IReadOnlyCollection<int> sectionIds, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyCollection<int>>([]);
         public Task<IReadOnlyCollection<int>> GetActiveTeamIdsForUserAsync(int userId, int departmentId, IReadOnlyCollection<int> teamIds, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyCollection<int>>([]);
+        public Task<IReadOnlyCollection<int>> GetActiveTeamIdsForSectionAsync(int departmentId, int sectionId, IReadOnlyCollection<int> teamIds, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyCollection<int>>([]);
     }
 
     private sealed class FakeReadRepository : IPPMPReadRepository

@@ -10,6 +10,7 @@ public sealed record GenerateAPPCommand(
     string APPType = "Indicative") : ICommand<GenerateAPPResultDto>;
 public sealed record AddReviewedPPMPsCommand(int AppId, int AddedBy) : ICommand<GenerateAPPResultDto>;
 public sealed record PrepareAPPCommand(int AppId, int PreparedBy) : ICommand<APPDetailDto>;
+public sealed record RecommendAPPByCAOCommand(int AppId, int RecommendedBy) : ICommand<APPDetailDto>;
 public sealed record RecommendAPPCommand(int AppId, int RecommendedBy) : ICommand<APPDetailDto>;
 public sealed record ApproveAPPCommand(int AppId, int ApprovedBy) : ICommand<APPDetailDto>;
 public sealed record ReviseAPPCommand(int AppId, int RevisedBy, string Reason) : ICommand<APPDetailDto>;
@@ -21,6 +22,11 @@ public sealed record DistributeAPPCommand(
 public sealed record AcknowledgeAPPDistributionCommand(
     int DistributionId,
     int AcknowledgedBy) : ICommand<APPDetailDto>;
+public sealed record UpdateAPPItemCommand(
+    int AppId,
+    int AppItemId,
+    int UpdatedBy,
+    UpdateAPPItemRequest Request) : ICommand<APPDetailDto>;
 
 public sealed class GenerateAPPHandler(IAPPService service) : IRequestHandler<GenerateAPPCommand, GenerateAPPResultDto>
 {
@@ -46,6 +52,15 @@ public sealed class RecommendAPPHandler(IAPPService service) : IRequestHandler<R
         service.MarkRecommendedAsync(request.AppId, request.RecommendedBy);
 }
 
+public sealed class RecommendAPPByCAOHandler(IAPPService service)
+    : IRequestHandler<RecommendAPPByCAOCommand, APPDetailDto>
+{
+    public Task<APPDetailDto> Handle(
+        RecommendAPPByCAOCommand request,
+        CancellationToken cancellationToken = default) =>
+        service.MarkCAORecommendedAsync(request.AppId, request.RecommendedBy);
+}
+
 public sealed class ApproveAPPHandler(IAPPService service) : IRequestHandler<ApproveAPPCommand, APPDetailDto>
 {
     public Task<APPDetailDto> Handle(ApproveAPPCommand request, CancellationToken cancellationToken = default) =>
@@ -66,6 +81,16 @@ public sealed class DistributeAPPHandler(IAPPService service) : IRequestHandler<
             request.DistributedBy,
             request.RecipientUnit,
             request.Remarks);
+}
+
+public sealed class UpdateAPPItemHandler(IAPPService service) : IRequestHandler<UpdateAPPItemCommand, APPDetailDto>
+{
+    public Task<APPDetailDto> Handle(UpdateAPPItemCommand request, CancellationToken cancellationToken = default) =>
+        service.UpdateAPPItemAsync(
+            request.AppId,
+            request.AppItemId,
+            request.UpdatedBy,
+            request.Request);
 }
 
 public sealed class AcknowledgeAPPDistributionHandler(IAPPService service)

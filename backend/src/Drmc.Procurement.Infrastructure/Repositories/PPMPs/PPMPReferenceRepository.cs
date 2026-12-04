@@ -149,4 +149,22 @@ public sealed class PPMPReferenceRepository(ApplicationDbContext context) : IPPM
             .Select(membership => membership.TeamId)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyCollection<int>> GetActiveTeamIdsForSectionAsync(
+        int departmentId,
+        int sectionId,
+        IReadOnlyCollection<int> teamIds,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = teamIds.ToArray();
+        return await context.Teams
+            .AsNoTracking()
+            .Where(team =>
+                team.DepartmentId == departmentId &&
+                team.SectionId == sectionId &&
+                team.IsActive &&
+                ids.Contains(team.TeamId))
+            .Select(team => team.TeamId)
+            .ToListAsync(cancellationToken);
+    }
 }

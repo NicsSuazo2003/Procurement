@@ -5,11 +5,13 @@ public class PPMPDto
     public int PPMPId { get; set; }
     public string PPMPReference { get; set; } = string.Empty;
     public string? PPMPNumber { get; set; }
+    public bool IsAddendum { get; set; }
     public string PlanType { get; set; } = "Indicative";
     public string PPMPType { get; set; } = string.Empty;
 
     public int DepartmentId { get; set; }
     public string DepartmentName { get; set; } = string.Empty;
+    public string EndUserUnitName { get; set; } = string.Empty;
 
     public int PlanningYearId { get; set; }
     public int PlanningYear { get; set; }
