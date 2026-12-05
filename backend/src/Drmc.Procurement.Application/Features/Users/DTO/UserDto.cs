@@ -5,6 +5,8 @@ public class UserDto
     public int UserId { get; set; }
     public int? DepartmentId { get; set; }
     public string? DepartmentName { get; set; }
+    public int? SectionId { get; set; }
+    public string? SectionName { get; set; }
     public string EmployeeNumber { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
     public string? Position { get; set; }

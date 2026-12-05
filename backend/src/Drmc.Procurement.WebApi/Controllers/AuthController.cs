@@ -54,6 +54,8 @@ public class AuthController(
             .Include(token => token.User)
                 .ThenInclude(user => user.Department)
             .Include(token => token.User)
+                .ThenInclude(user => user.Section)
+            .Include(token => token.User)
                 .ThenInclude(user => user.UserRoles)
                     .ThenInclude(userRole => userRole.Role)
             .FirstOrDefaultAsync(
@@ -74,6 +76,8 @@ public class AuthController(
             UserId = user.UserId,
             DepartmentId = user.DepartmentId,
             DepartmentName = user.Department?.DepartmentName,
+            SectionId = user.SectionId,
+            SectionName = user.Section?.SectionName,
             EmployeeNumber = user.EmployeeNumber,
             FullName = user.FullName,
             Position = user.Position,
@@ -163,6 +167,10 @@ public class AuthController(
         if (user.DepartmentId.HasValue)
         {
             claims.Add(new Claim("department_id", user.DepartmentId.Value.ToString()));
+        }
+        if (user.SectionId.HasValue)
+        {
+            claims.Add(new Claim("section_id", user.SectionId.Value.ToString()));
         }
 
         claims.AddRange(user.RoleNames.Distinct().Select(role => new Claim(ClaimTypes.Role, role)));

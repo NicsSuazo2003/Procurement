@@ -11,6 +11,15 @@
         public string PPMPReference { get; set; } = string.Empty;
 
         public string PPMPType { get; set; } = PPMPTypes.Initial;
+        public string? PPMPNumber { get; set; }
+        public bool IsAddendum { get; set; }
+        public string PlanType { get; set; } = "Indicative";
+        public string PBDCStatus { get; set; } = "Not Submitted";
+        public string? PBDCRecordNumber { get; set; }
+        public decimal? ApprovedWFPBudget { get; set; }
+        public DateTime? PBDCReviewedAt { get; set; }
+        public DateTime? PBDCApprovedAt { get; set; }
+        public string? PBDCRemarks { get; set; }
 
         public int DepartmentId { get; set; }
 
@@ -40,4 +49,9 @@
 
         public ICollection<PPMPApproval> Approvals { get; set; }
             = new List<PPMPApproval>();
+
+        public PPMPMarketScoping? MarketScoping { get; set; }
+
+        public ICollection<PPMPDocument> Documents { get; set; }
+            = new List<PPMPDocument>();
     }

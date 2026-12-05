@@ -58,6 +58,78 @@ public sealed class ApprovePPMPHandlerTests
     }
 
     [Fact]
+    public async Task Handle_SectionScopedUnitHeadApprovesOnlyTheirSection()
+    {
+        var repository = new FakePPMPRepository
+        {
+            PPMP = new PPMP
+            {
+                PPMPId = 5,
+                DepartmentId = 7,
+                Status = "For Unit Head Approval"
+            }
+        };
+        var reader = new FakeReadRepository
+        {
+            Details = new PPMPDetailDto
+            {
+                PPMPId = 5,
+                DepartmentId = 7,
+                Status = "Approved by Unit Head"
+            }
+        };
+        var handler = new ApprovePPMPHandler(
+            repository,
+            new FakeReferenceRepository
+            {
+                Approver = new User { UserId = 12, DepartmentId = 7, SectionId = 21, IsActive = true }
+            },
+            reader);
+
+        await handler.Handle(new ApprovePPMPCommand(
+            5,
+            new ApprovePPMPRequest(),
+            12,
+            7,
+            SectionId: 21));
+
+        Assert.Equal(21, repository.RequestedSectionId);
+        Assert.Equal(1, repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task Handle_UnitHeadFromAnotherSection_RejectsWithoutSaving()
+    {
+        var repository = new FakePPMPRepository
+        {
+            PPMP = new PPMP
+            {
+                PPMPId = 5,
+                DepartmentId = 7,
+                Status = "For Unit Head Approval"
+            }
+        };
+        var handler = new ApprovePPMPHandler(
+            repository,
+            new FakeReferenceRepository
+            {
+                Approver = new User { UserId = 12, DepartmentId = 7, SectionId = 22, IsActive = true }
+            },
+            new FakeReadRepository());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.Handle(new ApprovePPMPCommand(
+                5,
+                new ApprovePPMPRequest(),
+                12,
+                7,
+                SectionId: 21)));
+
+        Assert.Equal("The approver does not belong to the PPMP unit.", exception.Message);
+        Assert.Equal(0, repository.SaveCount);
+    }
+
+    [Fact]
     public async Task Handle_WhitespaceRemarks_StoresNull()
     {
         var repository = new FakePPMPRepository
@@ -84,6 +156,101 @@ public sealed class ApprovePPMPHandlerTests
             7));
 
         Assert.Null(repository.AddedApproval?.Remarks);
+    }
+
+    [Fact]
+    public async Task ReturnForRevision_ValidReason_RecordsReturnAndChangesStatus()
+    {
+        var ppmp = new PPMP
+        {
+            PPMPId = 5,
+            DepartmentId = 7,
+            Status = "For Unit Head Approval"
+        };
+        var repository = new FakePPMPRepository { PPMP = ppmp };
+        var reader = new FakeReadRepository
+        {
+            Details = new PPMPDetailDto
+            {
+                PPMPId = 5,
+                DepartmentId = 7,
+                Status = "Returned by Unit Head",
+                UnitHeadReturnReason = "Correct the quantities."
+            }
+        };
+        var handler = new ReturnPPMPForRevisionHandler(
+            repository,
+            new FakeReferenceRepository { HasUnitHeadRole = true },
+            reader);
+
+        var result = await handler.Handle(new ReturnPPMPForRevisionCommand(
+            5,
+            new ApprovePPMPRequest { Remarks = "  Correct the quantities.  " },
+            ReturnedBy: 12,
+            DepartmentId: 7));
+
+        Assert.Equal("Returned by Unit Head", ppmp.Status);
+        Assert.Equal("Unit Head Return", repository.AddedApproval?.ApprovalType);
+        Assert.Equal("Correct the quantities.", repository.AddedApproval?.Remarks);
+        Assert.Equal(12, repository.AddedApproval?.ApprovedBy);
+        Assert.Equal(1, repository.SaveCount);
+        Assert.Equal("Returned by Unit Head", result.Status);
+    }
+
+    [Fact]
+    public async Task ReturnForRevision_RequiresReason()
+    {
+        var repository = new FakePPMPRepository
+        {
+            PPMP = new PPMP
+            {
+                PPMPId = 5,
+                DepartmentId = 7,
+                Status = "For Unit Head Approval"
+            }
+        };
+        var handler = new ReturnPPMPForRevisionHandler(
+            repository,
+            new FakeReferenceRepository { HasUnitHeadRole = true },
+            new FakeReadRepository());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.Handle(new ReturnPPMPForRevisionCommand(
+                5,
+                new ApprovePPMPRequest { Remarks = "  " },
+                ReturnedBy: 12,
+                DepartmentId: 7)));
+
+        Assert.Equal("A reason is required when returning a PPMP for revision.", exception.Message);
+        Assert.Equal(0, repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task ReturnForRevision_RejectsUserWithoutUnitHeadRole()
+    {
+        var repository = new FakePPMPRepository
+        {
+            PPMP = new PPMP
+            {
+                PPMPId = 5,
+                DepartmentId = 7,
+                Status = "For Unit Head Approval"
+            }
+        };
+        var handler = new ReturnPPMPForRevisionHandler(
+            repository,
+            new FakeReferenceRepository(),
+            new FakeReadRepository());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.Handle(new ReturnPPMPForRevisionCommand(
+                5,
+                new ApprovePPMPRequest { Remarks = "Please correct the budget." },
+                ReturnedBy: 12,
+                DepartmentId: 7)));
+
+        Assert.Equal("Only a Unit Head can return a PPMP for revision.", exception.Message);
+        Assert.Equal(0, repository.SaveCount);
     }
 
     [Fact]
@@ -168,6 +335,7 @@ public sealed class ApprovePPMPHandlerTests
         public PPMPApproval? AddedApproval { get; private set; }
         public int RequestedPPMPId { get; private set; }
         public int RequestedDepartmentId { get; private set; }
+        public int? RequestedSectionId { get; private set; }
         public int SaveCount { get; private set; }
         public CancellationToken CancellationToken { get; private set; }
 
@@ -181,10 +349,12 @@ public sealed class ApprovePPMPHandlerTests
         public Task<PPMP?> GetForApprovalAsync(
             int ppmpId,
             int departmentId,
+            int? sectionId,
             CancellationToken cancellationToken = default)
         {
             RequestedPPMPId = ppmpId;
             RequestedDepartmentId = departmentId;
+            RequestedSectionId = sectionId;
             CancellationToken = cancellationToken;
             return Task.FromResult(PPMP);
         }
@@ -223,6 +393,7 @@ public sealed class ApprovePPMPHandlerTests
     private sealed class FakeReferenceRepository : IPPMPReferenceRepository
     {
         public User? Approver { get; init; } = new() { UserId = 12, DepartmentId = 7, IsActive = true };
+        public bool HasUnitHeadRole { get; init; }
 
         public Task<User?> GetActiveUserAsync(
             int userId,
@@ -233,6 +404,12 @@ public sealed class ApprovePPMPHandlerTests
             int userId,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+
+        public Task<bool> HasActiveRoleAsync(
+            int userId,
+            string roleName,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(roleName == "Unit Head" && HasUnitHeadRole);
 
         public Task<IReadOnlyDictionary<int, Drmc.Procurement.Domain.Entities.Organization.DepartmentSection>>
             GetActiveDepartmentSectionsAsync(
@@ -283,6 +460,13 @@ public sealed class ApprovePPMPHandlerTests
             IReadOnlyCollection<int> teamIds,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyCollection<int>>([]);
+
+        public Task<IReadOnlyCollection<int>> GetActiveTeamIdsForSectionAsync(
+            int departmentId,
+            int sectionId,
+            IReadOnlyCollection<int> teamIds,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<int>>([]);
     }
 
     private sealed class FakeReadRepository : IPPMPReadRepository
@@ -300,6 +484,16 @@ public sealed class ApprovePPMPHandlerTests
         public Task<PPMPDetailDto?> GetByIdAsync(
             int id,
             int? departmentId,
+            CancellationToken cancellationToken = default)
+        {
+            CancellationToken = cancellationToken;
+            return Task.FromResult(Details);
+        }
+
+        public Task<PPMPDetailDto?> GetByIdForSectionAsync(
+            int id,
+            int? departmentId,
+            int? sectionId,
             CancellationToken cancellationToken = default)
         {
             CancellationToken = cancellationToken;

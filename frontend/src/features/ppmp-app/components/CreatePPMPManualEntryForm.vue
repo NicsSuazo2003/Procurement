@@ -11,13 +11,19 @@ import { isPPMPProjectType } from '../models/ppmp-template.defaults'
 type EntryViewModel = Pick<
   CreatePPMPViewModel,
   | 'addDraftSection'
+  | 'addDraftTeamAllocation'
   | 'addManualItem'
+  | 'availableTeams'
   | 'draftTotalQuantity'
   | 'formatCurrency'
   | 'getAvailableSections'
+  | 'getAvailableTeamsForAllocations'
   | 'getItemDraft'
+  | 'isSectionScopedUser'
   | 'isSaving'
+  | 'loadAvailableTeams'
   | 'removeDraftSection'
+  | 'removeDraftTeamAllocation'
 >
 
 const props = defineProps<{
@@ -27,25 +33,49 @@ const props = defineProps<{
 
 const {
   addDraftSection,
+  addDraftTeamAllocation,
   addManualItem,
+  availableTeams,
   draftTotalQuantity,
   formatCurrency,
   getAvailableSections,
+  getAvailableTeamsForAllocations,
   getItemDraft,
+  isSectionScopedUser,
   isSaving,
+  loadAvailableTeams,
   removeDraftSection,
+  removeDraftTeamAllocation,
 } = props.viewModel
 
 const { activeCategory } = props
 
 const currentStep = ref<1 | 2>(1)
 
-const steps = [
+const steps = computed(() => [
   { number: 1 as const, title: 'Project & Schedule', subtitle: 'Description, price & procurement plan' },
-  { number: 2 as const, title: 'Sub-Unit Quantities', subtitle: 'Allocate & confirm' },
-]
+  {
+    number: 2 as const,
+    title: isSectionScopedUser.value ? 'Team & Quantity' : 'Sub-Unit Quantities',
+    subtitle: isSectionScopedUser.value ? 'Select teams and allocate quantities' : 'Allocate & confirm',
+  },
+])
 
 const currentDraft = computed(() => getItemDraft(activeCategory.categoryId))
+const availableTeamsForCurrentDraft = computed(() =>
+  getAvailableTeamsForAllocations(currentDraft.value.teamAllocations),
+)
+const hasValidTeamQuantities = computed(
+  () =>
+    currentDraft.value.teamAllocations.length > 0 &&
+    currentDraft.value.teamAllocations.every(
+      (allocation) => Number(allocation.quantity) > 0,
+    ),
+)
+
+function getTeamName(teamId: number | null): string {
+  return availableTeams.value.find((team) => team.teamId === teamId)?.teamName ?? 'Selected team'
+}
 
 const isStep1Valid = computed(() => {
   const d = currentDraft.value
@@ -232,7 +262,7 @@ async function handleAddManualItem(): Promise<void> {
           class="drmc-btn-primary px-5 py-2.5 text-sm"
           @click="currentStep = 2"
         >
-          Next: Sub-Unit Quantities
+          Next: {{ isSectionScopedUser ? 'Team & Quantity' : 'Sub-Unit Quantities' }}
           <ArrowRight :size="16" />
         </button>
       </div>
@@ -249,7 +279,9 @@ async function handleAddManualItem(): Promise<void> {
           </p>
         </div>
         <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Quantity</p>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            {{ isSectionScopedUser ? 'Team Quantity' : 'Total Quantity' }}
+          </p>
           <p class="mt-1 text-lg font-extrabold text-slate-900 tabular-nums">
             {{ draftTotalQuantity(currentDraft) }} {{ currentDraft.unit }}
           </p>
@@ -264,7 +296,42 @@ async function handleAddManualItem(): Promise<void> {
         </div>
       </div>
 
-      <div>
+      <div v-if="isSectionScopedUser">
+        <label class="mb-2 block text-sm font-semibold text-slate-700">
+          Teams Requiring This Item <span class="text-red-500">*</span>
+        </label>
+        <select
+          class="drmc-input bg-white"
+          :disabled="isSaving || availableTeamsForCurrentDraft.length === 0"
+          @change="addDraftTeamAllocation(activeCategory.categoryId, $event)"
+        >
+          <option value="">
+            {{
+              availableTeamsForCurrentDraft.length
+                ? 'Select a team...'
+                : 'All available teams have been added'
+            }}
+          </option>
+          <option
+            v-for="team in availableTeamsForCurrentDraft"
+            :key="team.teamId"
+            :value="team.teamId"
+          >
+            {{ team.teamCode }} — {{ team.teamName }}
+          </option>
+        </select>
+        <p v-if="availableTeams.length === 0" class="mt-2 text-xs text-amber-700">
+          No teams have been created for your unit yet.
+          <a href="/ppmp/teams" target="_blank" rel="noopener" class="font-semibold underline">
+            Manage your unit teams
+          </a>.
+          <button type="button" class="ml-2 font-semibold underline" @click="loadAvailableTeams">
+            Refresh teams
+          </button>
+        </p>
+      </div>
+
+      <div v-else>
         <label class="mb-2 block text-sm font-semibold text-slate-700">
           Add Sub-Unit Requiring This Item <span class="text-red-500">*</span>
         </label>
@@ -294,13 +361,58 @@ async function handleAddManualItem(): Promise<void> {
       </div>
 
       <div
-        v-if="currentDraft.sectionAllocations.length === 0"
+        v-if="
+          isSectionScopedUser
+            ? currentDraft.teamAllocations.length === 0
+            : currentDraft.sectionAllocations.length === 0
+        "
         class="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-8 text-center"
       >
-        <p class="text-sm font-semibold text-slate-700">No sub-units selected yet.</p>
-        <p class="mt-1 text-xs text-slate-500">
-          Choose a sub-unit from the dropdown above and enter its requested quantity.
+        <p class="text-sm font-semibold text-slate-700">
+          {{ isSectionScopedUser ? 'No teams selected yet.' : 'No sub-units selected yet.' }}
         </p>
+        <p class="mt-1 text-xs text-slate-500">
+          Choose {{ isSectionScopedUser ? 'a team' : 'a sub-unit' }} from the dropdown above and
+          enter its requested quantity.
+        </p>
+      </div>
+
+      <div v-else-if="isSectionScopedUser" class="space-y-3">
+        <div
+          v-for="allocation in currentDraft.teamAllocations"
+          :key="allocation.teamId"
+          class="grid grid-cols-1 items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:grid-cols-[1fr_180px_auto]"
+        >
+          <div class="self-center">
+            <p class="text-sm font-semibold text-slate-800">
+              {{ getTeamName(allocation.teamId) }}
+            </p>
+          </div>
+
+          <div>
+            <label class="mb-1.5 block text-xs font-semibold text-slate-500">
+              Quantity for this team ({{ currentDraft.unit }})
+            </label>
+            <input
+              v-model.number="allocation.quantity"
+              type="number"
+              min="0.01"
+              step="0.01"
+              class="drmc-input text-center text-base font-bold tabular-nums"
+              :disabled="isSaving"
+            />
+          </div>
+
+          <button
+            type="button"
+            class="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 sm:text-sm"
+            :disabled="isSaving"
+            @click="removeDraftTeamAllocation(activeCategory.categoryId, allocation.teamId)"
+          >
+            <Trash2 :size="15" />
+            Remove
+          </button>
+        </div>
       </div>
 
       <div v-else class="space-y-3">
@@ -313,7 +425,9 @@ async function handleAddManualItem(): Promise<void> {
             <p class="text-sm font-semibold text-slate-800">
               {{ allocation.sectionName }}
             </p>
-            <p class="text-xs text-slate-400 tabular-nums">Sub-Unit ID: {{ allocation.sectionId }}</p>
+            <p v-if="!isSectionScopedUser" class="text-xs text-slate-400 tabular-nums">
+              Sub-Unit ID: {{ allocation.sectionId }}
+            </p>
           </div>
 
           <div>
@@ -331,6 +445,7 @@ async function handleAddManualItem(): Promise<void> {
           </div>
 
           <button
+            v-if="!isSectionScopedUser"
             type="button"
             class="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 sm:text-sm"
             :disabled="isSaving"
@@ -356,7 +471,11 @@ async function handleAddManualItem(): Promise<void> {
 
         <button
           type="button"
-          :disabled="isSaving || draftTotalQuantity(currentDraft) <= 0"
+          :disabled="
+            isSaving ||
+            draftTotalQuantity(currentDraft) <= 0 ||
+            (isSectionScopedUser && !hasValidTeamQuantities)
+          "
           class="drmc-btn-primary px-6 py-2.5 text-sm"
           @click="handleAddManualItem"
         >

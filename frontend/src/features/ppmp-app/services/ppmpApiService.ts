@@ -1,10 +1,13 @@
-import { apiRequest } from '@/services/api'
+import { apiDownload, apiRequest } from '@/services/api'
 
 import type {
   CreatePPMPRequest,
   PPMPDetailApi,
+  PPMPDocumentApi,
   PPMPListApi,
+  PPMPMarketScopingApi,
   UpdatePPMPRequest,
+  UpsertPPMPMarketScopingRequest,
 } from '../models/ppmp-api.types'
 
 import type {
@@ -50,6 +53,16 @@ export interface PPPMSummary {
   awaitingAction: number
   completedReview: number
   byStatus: Record<string, number>
+}
+
+export interface PBDCReconciliationRequest {
+  ppmpNumber: string | null
+  isAddendum: boolean
+  planType: 'Indicative' | 'Final'
+  pbdcRecordNumber: string | null
+  approvedWFPBudget: number
+  pbdcStatus: 'Submitted' | 'Reviewed' | 'Approved' | 'Returned'
+  remarks: string | null
 }
 
 // =========================================================
@@ -170,6 +183,16 @@ export const ppmpApiService = {
     )
   },
 
+  returnForRevision(id: number, remarks: string): Promise<PPMPDetailApi> {
+    return apiRequest<PPMPDetailApi>(
+      `/PPMPs/${id}/return-for-revision`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ remarks }),
+      },
+    )
+  },
+
   // =========================================================
   // START PROCUREMENT REVIEW
   // =========================================================
@@ -201,6 +224,19 @@ export const ppmpApiService = {
     )
   },
 
+  reviseReturned(
+    id: number,
+    request: UpdatePPMPRequest,
+  ): Promise<PPMPDetailApi> {
+    return apiRequest<PPMPDetailApi>(
+      `/PPMPs/${id}/revise`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(request),
+      },
+    )
+  },
+
   // =========================================================
   // COMPLETE PROCUREMENT REVIEW
   // =========================================================
@@ -213,5 +249,70 @@ export const ppmpApiService = {
         body: EMPTY_JSON_BODY,
       },
     )
+  },
+
+  reconcilePBDC(
+    id: number,
+    request: PBDCReconciliationRequest,
+  ): Promise<PPMPDetailApi> {
+    return apiRequest<PPMPDetailApi>(
+      `/PPMPs/${id}/pbdc-reconciliation`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(request),
+      },
+    )
+  },
+
+  exportExcel(id: number, fallbackFileName: string): Promise<void> {
+    return apiDownload(`/PPMPs/${id}/export`, fallbackFileName)
+  },
+
+  upsertMarketScoping(
+    id: number,
+    request: UpsertPPMPMarketScopingRequest,
+  ): Promise<PPMPMarketScopingApi> {
+    return apiRequest<PPMPMarketScopingApi>(`/PPMPs/${id}/market-scoping`, {
+      method: 'PUT',
+      body: JSON.stringify(request),
+    })
+  },
+
+  uploadDocument(
+    id: number,
+    payload: {
+      file: File
+      documentType: string
+      ppmpItemId?: number | null
+      remarks?: string | null
+    },
+  ): Promise<PPMPDocumentApi> {
+    const formData = new FormData()
+    formData.append('file', payload.file)
+    formData.append('documentType', payload.documentType)
+    if (payload.ppmpItemId) {
+      formData.append('ppmpItemId', String(payload.ppmpItemId))
+    }
+    if (payload.remarks?.trim()) {
+      formData.append('remarks', payload.remarks.trim())
+    }
+    return apiRequest<PPMPDocumentApi>(`/PPMPs/${id}/documents`, {
+      method: 'POST',
+      body: formData,
+    })
+  },
+
+  downloadDocument(
+    id: number,
+    documentId: number,
+    fileName: string,
+  ): Promise<void> {
+    return apiDownload(`/PPMPs/${id}/documents/${documentId}`, fileName)
+  },
+
+  deleteDocument(id: number, documentId: number): Promise<void> {
+    return apiRequest<void>(`/PPMPs/${id}/documents/${documentId}`, {
+      method: 'DELETE',
+    })
   },
 }

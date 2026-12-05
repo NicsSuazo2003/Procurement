@@ -60,6 +60,18 @@ public sealed class PPMPReferenceRepository(ApplicationDbContext context) : IPPM
                         user.UserRoles.Any(userRole => userRole.Role.RoleName == "Procurement Staff"),
                 cancellationToken);
 
+    public Task<bool> HasActiveRoleAsync(
+        int userId,
+        string roleName,
+        CancellationToken cancellationToken = default) =>
+        context.Users
+            .AsNoTracking()
+            .AnyAsync(
+                user => user.UserId == userId &&
+                        user.IsActive &&
+                        user.UserRoles.Any(userRole => userRole.Role.RoleName == roleName),
+                cancellationToken);
+
     public async Task<IReadOnlyCollection<int>> GetActiveCategoryIdsAsync(
         int planningYearId,
         IReadOnlyCollection<int> categoryIds,
@@ -135,6 +147,24 @@ public sealed class PPMPReferenceRepository(ApplicationDbContext context) : IPPM
                 membership.Team.IsActive &&
                 ids.Contains(membership.TeamId))
             .Select(membership => membership.TeamId)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<int>> GetActiveTeamIdsForSectionAsync(
+        int departmentId,
+        int sectionId,
+        IReadOnlyCollection<int> teamIds,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = teamIds.ToArray();
+        return await context.Teams
+            .AsNoTracking()
+            .Where(team =>
+                team.DepartmentId == departmentId &&
+                team.SectionId == sectionId &&
+                team.IsActive &&
+                ids.Contains(team.TeamId))
+            .Select(team => team.TeamId)
             .ToListAsync(cancellationToken);
     }
 }

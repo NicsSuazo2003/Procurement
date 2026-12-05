@@ -7,6 +7,7 @@ public class User
     public int UserId { get; set; }
 
     public int? DepartmentId { get; set; }
+    public int? SectionId { get; set; }
 
     public string EmployeeNumber { get; set; } = string.Empty;
 
@@ -23,6 +24,7 @@ public class User
 
     // Navigation properties
     public Department? Department { get; set; }
+    public DepartmentSection? Section { get; set; }
 
     public ICollection<UserRole> UserRoles { get; set; }
         = new List<UserRole>();

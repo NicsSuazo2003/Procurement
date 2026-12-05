@@ -24,6 +24,9 @@ public class APPItem
     public string? Classification { get; set; }
     public string? ModeOfProcurement { get; set; }
     public string? BidEvaluationCriteria { get; set; }
+    public bool IsEarlyProcurementActivity { get; set; }
+    public bool IsPSDBMCSE { get; set; }
+    public bool IsUpdatedInRevision { get; set; }
     public bool? MarginalizedSectorConsideration { get; set; }
     public bool? GreenTechnicalSpecifications { get; set; }
     public string? TargetPRSubmissionDate { get; set; }

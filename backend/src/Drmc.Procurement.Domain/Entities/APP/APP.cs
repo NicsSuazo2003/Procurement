@@ -12,11 +12,15 @@ public class APP
 
     public string APPReference { get; set; } = string.Empty;
     public string Status { get; set; } = "Draft";
+    public string APPType { get; set; } = "Indicative";
+    public string? RevisedReason { get; set; }
     public int RevisionNo { get; set; } = 1;
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public int? PreparedByUserId { get; set; }
     public DateTime? PreparedAt { get; set; }
+    public int? CAORecommendedByUserId { get; set; }
+    public DateTime? CAORecommendedAt { get; set; }
     public int? RecommendedByUserId { get; set; }
     public DateTime? RecommendedAt { get; set; }
     public int? ApprovedByUserId { get; set; }
@@ -25,9 +29,14 @@ public class APP
     public PlanningYear PlanningYear { get; set; } = null!;
     public User Creator { get; set; } = null!;
     public User? PreparedByUser { get; set; }
+    public User? CAORecommendedByUser { get; set; }
     public User? RecommendedByUser { get; set; }
     public User? ApprovedByUser { get; set; }
 
     public ICollection<APPCategory> Categories { get; set; }
         = new List<APPCategory>();
+    public ICollection<APPApproval> Approvals { get; set; }
+        = new List<APPApproval>();
+    public ICollection<APPDistribution> Distributions { get; set; }
+        = new List<APPDistribution>();
 }

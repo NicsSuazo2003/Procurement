@@ -48,7 +48,11 @@ public class ApplicationDbContext : DbContext
     public DbSet<PPMPItem> PPMPItems => Set<PPMPItem>();
     public DbSet<PPMPSectionAllocation> PPMPSectionAllocations
         => Set<PPMPSectionAllocation>();
+    public DbSet<PPMPItemTeamAllocation> PPMPItemTeamAllocations
+        => Set<PPMPItemTeamAllocation>();
     public DbSet<PPMPApproval> PPMPApprovals => Set<PPMPApproval>();
+    public DbSet<PPMPMarketScoping> PPMPMarketScopings => Set<PPMPMarketScoping>();
+    public DbSet<PPMPDocument> PPMPDocuments => Set<PPMPDocument>();
 
     // Audit
     public DbSet<PPMPChangeHistory> PPMPChangeHistories
@@ -68,6 +72,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<APPCategory> APPCategories => Set<APPCategory>();
     public DbSet<APPItem> APPItems => Set<APPItem>();
     public DbSet<APPItemSource> APPItemSources => Set<APPItemSource>();
+    public DbSet<APPApproval> APPApprovals => Set<APPApproval>();
+    public DbSet<APPDistribution> APPDistributions => Set<APPDistribution>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
 {
     base.OnModelCreating(modelBuilder);

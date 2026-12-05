@@ -52,6 +52,8 @@ public class UserService : IUserService
                 throw new KeyNotFoundException("Department not found.");
         }
 
+        await ValidateSectionAssignmentAsync(request.DepartmentId, request.SectionId);
+
         var duplicateEmployeeNumber = await _context.Users
             .AnyAsync(x => x.EmployeeNumber == employeeNumber);
 
@@ -69,6 +71,7 @@ public class UserService : IUserService
         var user = new User
         {
             DepartmentId = request.DepartmentId,
+            SectionId = request.SectionId,
             EmployeeNumber = employeeNumber,
             FullName = fullName,
             Position = position,
@@ -117,6 +120,8 @@ public class UserService : IUserService
                 throw new KeyNotFoundException("Department not found.");
         }
 
+        await ValidateSectionAssignmentAsync(request.DepartmentId, request.SectionId);
+
         var duplicateEmployeeNumber = await _context.Users
             .AnyAsync(x =>
                 x.UserId != id &&
@@ -136,6 +141,7 @@ public class UserService : IUserService
                 "Email address already exists.");
 
         user.DepartmentId = request.DepartmentId;
+        user.SectionId = request.SectionId;
         user.EmployeeNumber = employeeNumber;
         user.FullName = fullName;
         user.Position = position;
@@ -172,6 +178,8 @@ public class UserService : IUserService
                 DepartmentName = x.Department != null
                     ? x.Department.DepartmentName
                     : null,
+                SectionId = x.SectionId,
+                SectionName = x.Section != null ? x.Section.SectionName : null,
                 EmployeeNumber = x.EmployeeNumber,
                 FullName = x.FullName,
                 Position = x.Position,
@@ -181,5 +189,29 @@ public class UserService : IUserService
                     .Select(ur => ur.Role.RoleName)
                     .ToList()
             });
+    }
+
+    private async Task ValidateSectionAssignmentAsync(int? departmentId, int? sectionId)
+    {
+        if (!sectionId.HasValue)
+            return;
+
+        if (!departmentId.HasValue)
+        {
+            throw new InvalidOperationException(
+                "A sub-unit can only be assigned when a department is selected.");
+        }
+
+        var sectionBelongsToDepartment = await _context.DepartmentSections
+            .AnyAsync(section =>
+                section.SectionId == sectionId.Value &&
+                section.DepartmentId == departmentId.Value &&
+                section.IsActive);
+
+        if (!sectionBelongsToDepartment)
+        {
+            throw new InvalidOperationException(
+                "The selected sub-unit is inactive or does not belong to the selected department.");
+        }
     }
 }

@@ -16,6 +16,10 @@ public sealed class PPMPRepository(ApplicationDbContext context) : IPPMPReposito
         CancellationToken cancellationToken = default) =>
         context.PPMPs
             .Include(ppmp => ppmp.Items)
+                .ThenInclude(item => item.SectionAllocations)
+                    .ThenInclude(allocation => allocation.Section)
+            .Include(ppmp => ppmp.Items)
+                .ThenInclude(item => item.TeamAllocations)
             .FirstOrDefaultAsync(
                 ppmp => ppmp.PPMPId == ppmpId &&
                         ppmp.DepartmentId == departmentId &&
@@ -25,11 +29,14 @@ public sealed class PPMPRepository(ApplicationDbContext context) : IPPMPReposito
     public Task<PPMP?> GetForApprovalAsync(
         int ppmpId,
         int departmentId,
+        int? sectionId,
         CancellationToken cancellationToken = default) =>
         context.PPMPs
             .FirstOrDefaultAsync(
                 ppmp => ppmp.PPMPId == ppmpId &&
-                        ppmp.DepartmentId == departmentId,
+                        ppmp.DepartmentId == departmentId &&
+                        (!sectionId.HasValue ||
+                         ppmp.Creator.SectionId == sectionId.Value),
                 cancellationToken);
 
     public Task<PPMP?> GetForReviewAsync(
@@ -46,6 +53,8 @@ public sealed class PPMPRepository(ApplicationDbContext context) : IPPMPReposito
             .Include(ppmp => ppmp.Items)
                 .ThenInclude(item => item.SectionAllocations)
                     .ThenInclude(allocation => allocation.Section)
+            .Include(ppmp => ppmp.Items)
+                .ThenInclude(item => item.TeamAllocations)
             .FirstOrDefaultAsync(ppmp => ppmp.PPMPId == ppmpId, cancellationToken);
 
     public void AddApproval(PPMPApproval approval) =>

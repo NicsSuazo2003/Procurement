@@ -4,3 +4,30 @@ GET {{Drmc.Procurement.WebApi_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+@accessToken = replace-with-access-token
+@sectionId = 1
+@departmentId = 1
+@appId = 1
+
+### List teams for the signed-in end-user's section
+GET {{Drmc.Procurement.WebApi_HostAddress}}/api/Teams/section/{{sectionId}}
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Create a team in the signed-in end-user's section
+POST {{Drmc.Procurement.WebApi_HostAddress}}/api/Teams
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "departmentId": {{departmentId}},
+  "sectionId": {{sectionId}},
+  "teamCode": "HRMS-ADMIN",
+  "teamName": "HRMS Administration Team"
+}
+
+### Record the CAO recommendation for a prepared APP
+POST {{Drmc.Procurement.WebApi_HostAddress}}/api/APPs/{{appId}}/cao-recommend
+Authorization: Bearer {{accessToken}}
+Accept: application/json

@@ -14,6 +14,10 @@ public class CreatePPMPRequest
     [Required]
     public string PPMPType { get; set; } = PPMPTypes.Initial;
 
+    public string PlanType { get; set; } = "Indicative";
+
+    public bool IsAddendum { get; set; }
+
     [Required]
     [MinLength(1)]
     public List<CreatePPMPItemRequest> Items { get; set; } = new();

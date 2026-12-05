@@ -12,11 +12,13 @@ import {
   X,
   RotateCcw,
   ArrowUpRight,
+  FileEdit,
+  AlertCircle,
 } from '@lucide/vue'
 
 import { useAuthStore } from '@/stores/auth'
 import { ppmpApiService } from '../services/ppmpApiService'
-import { formatDatePH, formatPHP, getPPMPStatusStyle } from '@/shared/utilities/ppmpUiHelpers'
+import { countStatuses, formatDatePH, formatPHP, getPPMPStatusStyle } from '@/shared/utilities/ppmpUiHelpers'
 
 import type { PPMPStatus } from '../models/ppmp.types'
 import type { PPMPListApi } from '../models/ppmp-api.types'
@@ -57,23 +59,38 @@ const summary = ref({
   total: 0,
   awaitingAction: 0,
   completedReview: 0,
+  byStatus: {} as Record<string, number>,
 })
 
 // Role permissions
 const isEndUser = computed(() => authStore.hasRole('End-user'))
 const isUnitHead = computed(() => authStore.hasRole('Unit Head'))
+const isPBDC = computed(() => authStore.hasRole('PBDC'))
 const canViewAllDepartments = computed(() =>
   authStore.hasAnyRole(['Procurement Staff', 'System Administrator']),
+)
+const isExecutiveOversight = computed(() =>
+  authStore.hasAnyRole([
+    'Bids and Awards Committee Secretariat',
+    'Chief Administrative Officer',
+    'Bids and Awards Committee Chairperson',
+    'BAC',
+    'Head of the Procuring Entity',
+    'Medical Center Chief',
+  ]),
 )
 
 const statuses: Array<'All Statuses' | PPMPStatus> = [
   'All Statuses',
   'Draft',
   'For Unit Head Approval',
+  'Returned by Unit Head',
   'Approved by Unit Head',
   'Under Review',
   'Updated',
   'Reviewed',
+  'Approved by PBDC',
+  'Returned by PBDC',
   'Included in APP',
 ]
 
@@ -99,18 +116,195 @@ function resetFilters(): void {
   page.value = 1
 }
 
-function applySummaryQuickFilter(type: 'all' | 'awaiting' | 'completed'): void {
+interface PPMPListSummaryCard {
+  key: string
+  label: string
+  value: number
+  filterStatus: 'All Statuses' | PPMPStatus
+  valueClass: string
+  iconBg: string
+  hoverBorder: string
+  icon: typeof ClipboardList
+}
+
+const summaryCards = computed<PPMPListSummaryCard[]>(() => {
+  const byStatus = summary.value.byStatus
+  const totalCard: PPMPListSummaryCard = {
+    key: 'total',
+    label: 'Total Records',
+    value: summary.value.total,
+    filterStatus: 'All Statuses',
+    valueClass: 'text-slate-900',
+    iconBg: 'bg-slate-100 text-slate-600',
+    hoverBorder: 'hover:border-slate-300',
+    icon: ClipboardList,
+  }
+  const consolidatedCount = countStatuses(byStatus, ['Reviewed', 'Approved by PBDC', 'Included in APP'])
+
+  if (canViewAllDepartments.value) {
+    return [
+      totalCard,
+      {
+        key: 'procurement-review',
+        label: 'Awaiting Procurement Review',
+        value: countStatuses(byStatus, ['Approved by Unit Head', 'Under Review', 'Updated']),
+        filterStatus: 'Approved by Unit Head',
+        valueClass: 'text-amber-600',
+        iconBg: 'bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/20',
+        hoverBorder: 'hover:border-amber-300',
+        icon: Clock,
+      },
+      {
+        key: 'reviewed-consolidated',
+        label: 'Reviewed / Included in APP',
+        value: consolidatedCount,
+        filterStatus: 'Reviewed',
+        valueClass: 'text-brand-700',
+        iconBg: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20',
+        hoverBorder: 'hover:border-brand-300',
+        icon: CheckCircle2,
+      },
+    ]
+  }
+
+  if (isUnitHead.value) {
+    return [
+      totalCard,
+      {
+        key: 'unit-head-approval',
+        label: 'Awaiting Your Approval',
+        value: countStatuses(byStatus, ['For Unit Head Approval']),
+        filterStatus: 'For Unit Head Approval',
+        valueClass: 'text-amber-600',
+        iconBg: 'bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/20',
+        hoverBorder: 'hover:border-amber-300',
+        icon: Clock,
+      },
+      {
+        key: 'endorsed-consolidated',
+        label: 'Approved & Endorsed',
+        value: countStatuses(byStatus, [
+          'Approved by Unit Head',
+          'Under Review',
+          'Updated',
+          'Reviewed',
+          'Approved by PBDC',
+          'Included in APP',
+        ]),
+        filterStatus: 'Approved by Unit Head',
+        valueClass: 'text-brand-700',
+        iconBg: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20',
+        hoverBorder: 'hover:border-brand-300',
+        icon: CheckCircle2,
+      },
+    ]
+  }
+
+  if (isPBDC.value) {
+    return [
+      totalCard,
+      {
+        key: 'pbdc-pending',
+        label: 'Awaiting PBDC Reconciliation',
+        value: countStatuses(byStatus, ['Reviewed']),
+        filterStatus: 'Reviewed',
+        valueClass: 'text-amber-600',
+        iconBg: 'bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/20',
+        hoverBorder: 'hover:border-amber-300',
+        icon: Clock,
+      },
+      {
+        key: 'pbdc-approved',
+        label: 'PBDC Approved / In APP',
+        value: countStatuses(byStatus, ['Approved by PBDC', 'Included in APP']),
+        filterStatus: 'Approved by PBDC',
+        valueClass: 'text-brand-700',
+        iconBg: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20',
+        hoverBorder: 'hover:border-brand-300',
+        icon: CheckCircle2,
+      },
+    ]
+  }
+
+  if (isExecutiveOversight.value) {
+    return [
+      totalCard,
+      {
+        key: 'pbdc-approved-oversight',
+        label: 'PBDC Approved',
+        value: countStatuses(byStatus, ['Approved by PBDC']),
+        filterStatus: 'Approved by PBDC',
+        valueClass: 'text-emerald-700',
+        iconBg: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20',
+        hoverBorder: 'hover:border-emerald-300',
+        icon: CheckCircle2,
+      },
+      {
+        key: 'included-in-app',
+        label: 'Included in APP',
+        value: countStatuses(byStatus, ['Included in APP']),
+        filterStatus: 'Included in APP',
+        valueClass: 'text-brand-700',
+        iconBg: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20',
+        hoverBorder: 'hover:border-brand-300',
+        icon: CheckCircle2,
+      },
+    ]
+  }
+
+  // End-user / Unit Coordinator: only show submission cards relevant to their unit.
+  const returnedUnitHeadCount = countStatuses(byStatus, ['Returned by Unit Head'])
+  const returnedPbdcCount = countStatuses(byStatus, ['Returned by PBDC'])
+  const returnedTotal = returnedUnitHeadCount + returnedPbdcCount
+
+  const endUserCards: PPMPListSummaryCard[] = [
+    totalCard,
+    {
+      key: 'drafts',
+      label: 'My Drafts',
+      value: countStatuses(byStatus, ['Draft']),
+      filterStatus: 'Draft',
+      valueClass: 'text-slate-700',
+      iconBg: 'bg-slate-100 text-slate-700',
+      hoverBorder: 'hover:border-slate-300',
+      icon: FileEdit,
+    },
+    ...(returnedTotal > 0
+      ? [
+          {
+            key: 'needs-revision',
+            label: 'Returned for Revision',
+            value: returnedTotal,
+            filterStatus: (returnedUnitHeadCount > 0
+              ? 'Returned by Unit Head'
+              : 'Returned by PBDC') as PPMPStatus,
+            valueClass: 'text-rose-700',
+            iconBg: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20',
+            hoverBorder: 'hover:border-rose-300',
+            icon: AlertCircle,
+          },
+        ]
+      : []),
+    {
+      key: 'approved-consolidated',
+      label: 'Reviewed / Included in APP',
+      value: consolidatedCount,
+      filterStatus: 'Included in APP',
+      valueClass: 'text-brand-700',
+      iconBg: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20',
+      hoverBorder: 'hover:border-brand-300',
+      icon: CheckCircle2,
+    },
+  ]
+
+  return endUserCards
+})
+
+function applySummaryQuickFilter(status: 'All Statuses' | PPMPStatus): void {
   searchQuery.value = ''
   selectedDepartment.value = 'All Units'
   page.value = 1
-
-  if (type === 'all') {
-    selectedStatus.value = 'All Statuses'
-  } else if (type === 'awaiting') {
-    selectedStatus.value = isUnitHead.value ? 'For Unit Head Approval' : 'Under Review'
-  } else {
-    selectedStatus.value = 'Reviewed'
-  }
+  selectedStatus.value = status
 }
 
 function mapApiRecord(record: PPMPListApi): PPMPListRecord {
@@ -118,7 +312,7 @@ function mapApiRecord(record: PPMPListApi): PPMPListRecord {
     id: record.ppmpId,
     reference: record.ppmpReference,
     ppmpType: record.ppmpType,
-    department: record.departmentName,
+    department: record.endUserUnitName || record.departmentName,
     planningYear: record.planningYear,
     dateSubmitted: record.submittedAt
       ? formatDatePH(record.submittedAt)
@@ -136,6 +330,7 @@ async function loadSummary(): Promise<void> {
       total: data.total,
       awaitingAction: data.awaitingAction,
       completedReview: data.completedReview,
+      byStatus: data.byStatus ?? {},
     }
   } catch (error) {
     console.error('Unable to load PPMP summary:', error)
@@ -261,60 +456,39 @@ const filteredRecords = computed(() => {
       </div>
     </div>
 
-    <!-- INTERACTIVE SUMMARY CARDS -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+    <!-- ROLE-SCOPED INTERACTIVE SUMMARY CARDS -->
+    <div
+      :class="[
+        'grid grid-cols-1 gap-4',
+        summaryCards.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3',
+      ]"
+    >
       <button
+        v-for="card in summaryCards"
+        :key="card.key"
         type="button"
-        class="drmc-card flex items-center justify-between p-5 text-left transition hover:border-slate-300 hover:shadow-sm"
-        :class="selectedStatus === 'All Statuses' ? 'ring-2 ring-brand-600/25' : ''"
-        @click="applySummaryQuickFilter('all')"
+        class="drmc-card flex items-center justify-between p-5 text-left transition hover:shadow-sm"
+        :class="[
+          card.hoverBorder,
+          selectedStatus === card.filterStatus ? 'ring-2 ring-brand-600/25' : '',
+        ]"
+        @click="applySummaryQuickFilter(card.filterStatus)"
       >
         <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Total Records
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-600">
+            {{ card.label }}
           </p>
-          <p class="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-3xl">
-            {{ summary.total }}
-          </p>
-        </div>
-        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-          <ClipboardList :size="20" />
-        </div>
-      </button>
-
-      <button
-        type="button"
-        class="drmc-card flex items-center justify-between p-5 text-left transition hover:border-amber-300 hover:shadow-sm"
-        @click="applySummaryQuickFilter('awaiting')"
-      >
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Awaiting Action
-          </p>
-          <p class="mt-2 text-2xl font-bold tracking-tight text-amber-600 tabular-nums sm:text-3xl">
-            {{ summary.awaitingAction }}
+          <p
+            :class="[
+              'mt-2 text-2xl font-bold tracking-tight tabular-nums sm:text-3xl',
+              card.valueClass,
+            ]"
+          >
+            {{ card.value }}
           </p>
         </div>
-        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/20">
-          <Clock :size="20" />
-        </div>
-      </button>
-
-      <button
-        type="button"
-        class="drmc-card flex items-center justify-between p-5 text-left transition hover:border-brand-300 hover:shadow-sm"
-        @click="applySummaryQuickFilter('completed')"
-      >
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Reviewed / Included in APP
-          </p>
-          <p class="mt-2 text-2xl font-bold tracking-tight text-brand-700 tabular-nums sm:text-3xl">
-            {{ summary.completedReview }}
-          </p>
-        </div>
-        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20">
-          <CheckCircle2 :size="20" />
+        <div :class="['flex h-11 w-11 items-center justify-center rounded-xl', card.iconBg]">
+          <component :is="card.icon" :size="20" aria-hidden="true" />
         </div>
       </button>
     </div>

@@ -16,6 +16,7 @@ import UnitHeadApprovalQueueView from '@/features/ppmp-app/views/UnitHeadApprova
 import ManagePreferredCategoriesView from '@/features/ppmp-app/views/ManagePreferredCategoriesView.vue'
 import MyTeamsView from '@/features/ppmp-app/views/MyTeamsView.vue'
 import APPManagementView from '@/features/app-planning/views/APPManagementView.vue'
+import PlanningLifecycleView from '@/features/planning-lifecycle/views/PlanningLifecycleView.vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -54,6 +55,14 @@ const router = createRouter({
           path: 'ppmp/create/:id?',
           name: 'ppmp-create',
           component: CreatePPMPView,
+        },
+        {
+          path: 'ppmp/:id/revise',
+          name: 'ppmp-revise',
+          component: ProcurementEditPPMPView,
+          meta: {
+            roles: ['End-user'],
+          },
         },
         {
           path: 'ppmp/:id',
@@ -97,7 +106,16 @@ const router = createRouter({
           name: 'app-management',
           component: APPManagementView,
           meta: {
-            roles: ['Procurement Staff', 'System Administrator'],
+            roles: [
+              'Procurement Staff',
+              'System Administrator',
+              'Bids and Awards Committee Secretariat',
+              'Chief Administrative Officer',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+            ],
           },
         },
         {
@@ -105,7 +123,34 @@ const router = createRouter({
           name: 'app-detail',
           component: APPManagementView,
           meta: {
-            roles: ['Procurement Staff', 'System Administrator'],
+            roles: [
+              'Procurement Staff',
+              'System Administrator',
+              'Bids and Awards Committee Secretariat',
+              'Chief Administrative Officer',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+            ],
+          },
+        },
+        {
+          path: 'planning-lifecycle',
+          name: 'planning-lifecycle',
+          component: PlanningLifecycleView,
+          meta: {
+            roles: [
+              'PBDC',
+              'Procurement Staff',
+              'System Administrator',
+              'Bids and Awards Committee Secretariat',
+              'Chief Administrative Officer',
+              'Bids and Awards Committee Chairperson',
+              'Head of the Procuring Entity',
+              'BAC',
+              'Medical Center Chief',
+            ],
           },
         },
         {
@@ -129,7 +174,7 @@ const router = createRouter({
           name: 'ppmp-teams',
           component: MyTeamsView,
           meta: {
-            roles: ['Unit PPMP Coordinator', 'System Administrator'],
+            roles: ['Unit PPMP Coordinator', 'System Administrator', 'End-user'],
           },
         },
       ],
@@ -175,6 +220,32 @@ router.beforeEach((to) => {
   }
 
   return true
+})
+
+const ROUTE_TITLES: Record<string, string> = {
+  login: 'Sign In',
+  dashboard: 'Dashboard',
+  ppmp: 'PPMP Submissions',
+  'ppmp-create': 'Create PPMP',
+  'ppmp-revise': 'Revise PPMP',
+  'ppmp-details': 'PPMP Details',
+  'procurement-review': 'Procurement Review',
+  'procurement-edit-ppmp': 'Edit PPMP',
+  'catalogue-items': 'Catalogue Management',
+  'procurement-projects': 'Procurement Projects',
+  'app-management': 'Annual Procurement Plans',
+  'app-detail': 'APP Details',
+  'planning-lifecycle': 'PBDC Reconciliation',
+  'unit-head-ppmp-approvals': 'Unit Head Approval Queue',
+  'ppmp-preferences': 'Preferred Categories',
+  'ppmp-teams': 'Unit Teams',
+}
+
+router.afterEach((to) => {
+  const pageTitle = typeof to.name === 'string' ? ROUTE_TITLES[to.name] : undefined
+  document.title = pageTitle
+    ? `${pageTitle} · DRMC Procurement System`
+    : 'DRMC Procurement System'
 })
 
 export default router

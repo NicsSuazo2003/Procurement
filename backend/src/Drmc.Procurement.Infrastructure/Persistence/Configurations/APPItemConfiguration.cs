@@ -39,6 +39,15 @@ public class APPItemConfiguration : IEntityTypeConfiguration<APPItem>
         builder.Property(i => i.Classification).HasMaxLength(100);
         builder.Property(i => i.ModeOfProcurement).HasMaxLength(500);
         builder.Property(i => i.BidEvaluationCriteria).HasMaxLength(100);
+        builder.Property(i => i.IsEarlyProcurementActivity)
+            .HasDefaultValue(false)
+            .IsRequired();
+        builder.Property(i => i.IsPSDBMCSE)
+            .HasDefaultValue(false)
+            .IsRequired();
+        builder.Property(i => i.IsUpdatedInRevision)
+            .HasDefaultValue(false)
+            .IsRequired();
         builder.Property(i => i.TargetPRSubmissionDate).HasMaxLength(50);
         builder.Property(i => i.StartOfProcurementActivity).HasMaxLength(100);
         builder.Property(i => i.EndOfProcurementActivity).HasMaxLength(100);

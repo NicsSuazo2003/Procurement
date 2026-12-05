@@ -85,10 +85,10 @@ function createRequestHeaders(headers: HeadersInit | undefined, token: string | 
   return requestHeaders
 }
 
-export async function apiRequest<T>(
+async function fetchWithAuthRetry(
   endpoint: string,
   options: ApiRequestOptions = {},
-): Promise<T> {
+): Promise<Response> {
   const {
     authenticated = true,
     headers,
@@ -97,7 +97,11 @@ export async function apiRequest<T>(
 
   const requestHeaders = new Headers(headers)
 
-  if (requestOptions.body && !requestHeaders.has('Content-Type')) {
+  if (
+    requestOptions.body &&
+    !(requestOptions.body instanceof FormData) &&
+    !requestHeaders.has('Content-Type')
+  ) {
     requestHeaders.set('Content-Type', 'application/json')
   }
 
@@ -139,9 +143,66 @@ export async function apiRequest<T>(
     throw new Error(message)
   }
 
+  return response
+}
+
+function resolveDownloadFileName(
+  contentDisposition: string | null,
+  fallbackFileName: string,
+): string {
+  if (!contentDisposition) return fallbackFileName
+
+  const utf8Match = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(contentDisposition)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''))
+    } catch {
+      // Fall through to standard filename parsing.
+    }
+  }
+
+  const plainMatch = /filename\s*=\s*"?([^";]+)"?/i.exec(contentDisposition)
+  if (plainMatch?.[1]?.trim()) {
+    return plainMatch[1].trim()
+  }
+
+  return fallbackFileName
+}
+
+export async function apiRequest<T>(
+  endpoint: string,
+  options: ApiRequestOptions = {},
+): Promise<T> {
+  const response = await fetchWithAuthRetry(endpoint, options)
+
   if (response.status === 204) {
     return undefined as T
   }
 
   return await response.json() as T
+}
+
+export async function apiDownload(
+  endpoint: string,
+  fallbackFileName: string,
+  options: ApiRequestOptions = {},
+): Promise<void> {
+  const response = await fetchWithAuthRetry(endpoint, options)
+  const blob = await response.blob()
+  const fileName = resolveDownloadFileName(
+    response.headers.get('Content-Disposition'),
+    fallbackFileName,
+  )
+
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
 }

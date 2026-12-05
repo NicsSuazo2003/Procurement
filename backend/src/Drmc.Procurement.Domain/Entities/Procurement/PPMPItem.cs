@@ -61,4 +61,7 @@ public class PPMPItem
 
     public ICollection<PPMPSectionAllocation> SectionAllocations { get; set; }
         = new List<PPMPSectionAllocation>();
+
+    public ICollection<PPMPItemTeamAllocation> TeamAllocations { get; set; }
+        = new List<PPMPItemTeamAllocation>();
 }

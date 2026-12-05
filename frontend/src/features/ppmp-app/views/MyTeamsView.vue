@@ -8,6 +8,8 @@ import type { TeamDto } from '../models/team.types'
 
 const authStore = useAuthStore()
 const departmentId = computed(() => authStore.user?.departmentId ?? null)
+const sectionId = computed(() => authStore.user?.sectionId ?? null)
+const isSectionTeamManager = computed(() => authStore.hasRole('End-user') && sectionId.value !== null)
 
 const teams = ref<TeamDto[]>([])
 const users = ref<TeamUserDto[]>([])
@@ -21,6 +23,12 @@ const errorMessage = ref('')
 const successMessage = ref('')
 
 async function load(): Promise<void> {
+  if (authStore.hasRole('End-user') && !sectionId.value) {
+    errorMessage.value = 'Your account has no assigned unit. Please contact the System Administrator.'
+    isLoading.value = false
+    return
+  }
+
   if (!departmentId.value) {
     errorMessage.value = 'Your account has no assigned department.'
     isLoading.value = false
@@ -31,15 +39,23 @@ async function load(): Promise<void> {
   errorMessage.value = ''
 
   try {
-    const [loadedTeams, loadedUsers] = await Promise.all([
-      teamApiService.getByDepartment(departmentId.value),
-      teamApiService.getDepartmentUsers(departmentId.value),
-    ])
-    teams.value = loadedTeams
-    users.value = loadedUsers
-    selectedTeamId.value = loadedTeams[0]?.teamId ?? null
+    if (isSectionTeamManager.value && sectionId.value) {
+      teams.value = await teamApiService.getBySection(sectionId.value)
+      users.value = []
+    } else {
+      const [loadedTeams, loadedUsers] = await Promise.all([
+        teamApiService.getByDepartment(departmentId.value),
+        teamApiService.getDepartmentUsers(departmentId.value),
+      ])
+      teams.value = loadedTeams
+      users.value = loadedUsers
+    }
+
+    selectedTeamId.value = teams.value[0]?.teamId ?? null
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Unable to load department teams.'
+    errorMessage.value = error instanceof Error
+      ? error.message
+      : `Unable to load ${isSectionTeamManager.value ? 'unit' : 'department'} teams.`
   } finally {
     isLoading.value = false
   }
@@ -60,7 +76,12 @@ async function createTeam(): Promise<void> {
   successMessage.value = ''
 
   try {
-    const team = await teamApiService.create(departmentId.value, code, name)
+    const team = await teamApiService.create(
+      departmentId.value,
+      code,
+      name,
+      isSectionTeamManager.value ? sectionId.value : null,
+    )
     teams.value.push(team)
     selectedTeamId.value = team.teamId
     teamCode.value = ''
@@ -105,9 +126,15 @@ onMounted(() => void load())
         </div>
 
         <div>
-          <h1 class="text-2xl font-bold tracking-tight text-slate-900">Department Teams</h1>
+          <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+            {{ isSectionTeamManager ? 'My Unit Teams' : 'Department Teams' }}
+          </h1>
           <p class="mt-1 text-sm text-slate-500">
-            Create teams and assign active users within your department.
+            {{
+              isSectionTeamManager
+                ? 'Create a list of teams for your unit. Select a team and set its quantity for each PPMP item.'
+                : 'Create teams and assign active users within your department.'
+            }}
           </p>
         </div>
       </div>
@@ -142,14 +169,18 @@ onMounted(() => void load())
     <!-- LOADING -->
     <div v-if="isLoading" class="drmc-card p-14 text-center">
       <RefreshCw :size="26" class="mx-auto mb-3 animate-spin text-brand-700" />
-      <p class="text-sm font-medium text-slate-600">Loading department teams...</p>
+      <p class="text-sm font-medium text-slate-600">
+        {{ isSectionTeamManager ? 'Loading your unit teams...' : 'Loading department teams...' }}
+      </p>
     </div>
 
     <template v-else>
       <!-- CREATE TEAM -->
       <section class="drmc-card p-5">
         <h2 class="text-base font-semibold text-slate-900">Create Team</h2>
-        <p class="mt-0.5 text-xs text-slate-500">Define a sub-group or working team inside your department.</p>
+        <p class="mt-0.5 text-xs text-slate-500">
+          Define a sub-group or working team inside your {{ isSectionTeamManager ? 'unit' : 'department' }}.
+        </p>
 
         <div class="mt-4 grid gap-3 sm:grid-cols-3">
           <input
@@ -179,9 +210,11 @@ onMounted(() => void load())
       </section>
 
       <!-- ASSIGN USER -->
-      <section class="drmc-card p-5">
+      <section v-if="!isSectionTeamManager" class="drmc-card p-5">
         <h2 class="text-base font-semibold text-slate-900">Assign Department User</h2>
-        <p class="mt-0.5 text-xs text-slate-500">Add an active department member to an existing team.</p>
+        <p class="mt-0.5 text-xs text-slate-500">
+          Add an active department member to an existing team.
+        </p>
 
         <div class="mt-4 grid gap-3 sm:grid-cols-3">
           <select
@@ -230,7 +263,9 @@ onMounted(() => void load())
         <div v-if="teams.length === 0" class="p-12 text-center">
           <Users :size="32" class="mx-auto mb-3 text-slate-300" />
           <p class="text-sm font-semibold text-slate-800">No teams created yet</p>
-          <p class="mt-1 text-xs text-slate-500">Use the form above to create your first department team.</p>
+          <p class="mt-1 text-xs text-slate-500">
+            Use the form above to create your first {{ isSectionTeamManager ? 'unit' : 'department' }} team.
+          </p>
         </div>
 
         <div v-else class="divide-y divide-slate-100">

@@ -1,3 +1,4 @@
+using Drmc.Procurement.Application.Common.Exports;
 using Drmc.Procurement.Application.Common.Messaging;
 using Drmc.Procurement.Application.Features.APP.Interfaces;
 using Drmc.Procurement.Application.Features.Auth.Interfaces;
@@ -20,6 +21,8 @@ using Drmc.Procurement.Infrastructure.Repositories.PPMPs;
 using Drmc.Procurement.Infrastructure.Services.APP;
 using Drmc.Procurement.Infrastructure.Services.Auth;
 using Drmc.Procurement.Infrastructure.Services.Departments;
+using Drmc.Procurement.Infrastructure.Services.Exports;
+using Drmc.Procurement.Infrastructure.Services.PPMPs;
 using Drmc.Procurement.Infrastructure.Services.DepartmentSections;
 using Drmc.Procurement.Infrastructure.Services.Items;
 using Drmc.Procurement.Infrastructure.Services.PlanningYearCategories;
@@ -70,6 +73,7 @@ public static class DependencyInjection
         services.AddScoped<IPPMPRepository, PPMPRepository>();
         services.AddScoped<IPPMPReferenceRepository, PPMPReferenceRepository>();
         services.AddScoped<IPPMPReadRepository, PPMPReadRepository>();
+        services.AddScoped<IPPMPAttachmentsService, PPMPAttachmentsService>();
         services.AddScoped<IAPPService, APPService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IRoleService, RoleService>();
@@ -78,6 +82,9 @@ public static class DependencyInjection
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
+        services.Configure<AgencyProfileOptions>(
+            configuration.GetSection(AgencyProfileOptions.SectionName));
+        services.AddScoped<IProcurementExportService, ProcurementExportService>();
         services.AddScoped<IDispatcher, ServiceProviderDispatcher>();
         services.AddFeatureHandlers();
         return services;

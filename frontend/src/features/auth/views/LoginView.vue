@@ -12,8 +12,6 @@ import {
   Loader2,
   ArrowRight,
   Building2,
-  FileCheck2,
-  Activity,
 } from '@lucide/vue'
 
 const router = useRouter()
@@ -75,85 +73,117 @@ async function handleLogin() {
 <template>
   <div class="flex min-h-screen bg-slate-50 text-slate-900">
     <!-- LEFT BRAND / INSTITUTIONAL PANEL (Desktop) -->
-    <aside class="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-emerald-950 p-12 text-white lg:flex xl:w-[46%]">
-      <!-- Subtle architectural grid & radial glow -->
+    <aside class="relative hidden w-1/2 flex-col justify-between overflow-hidden border-r border-emerald-900/60 bg-gradient-to-br from-emerald-950 via-[#053527] to-teal-950 p-10 text-white lg:flex xl:w-[46%] xl:p-12">
+      <!-- Subtle architectural grid, radial glow & crest watermark -->
       <div
-        class="pointer-events-none absolute inset-0 opacity-[0.07]"
+        class="pointer-events-none absolute inset-0 opacity-[0.06]"
         style="background-image: radial-gradient(#ffffff 1px, transparent 1px); background-size: 24px 24px;"
       />
-      <div class="pointer-events-none absolute -bottom-32 -left-32 h-96 w-96 rounded-full bg-emerald-600/25 blur-3xl" />
-      <div class="pointer-events-none absolute -right-24 top-16 h-72 w-72 rounded-full bg-teal-500/15 blur-3xl" />
+      <div class="pointer-events-none absolute -bottom-32 -left-32 h-96 w-96 rounded-full bg-emerald-500/20 blur-3xl" />
+      <div class="pointer-events-none absolute -right-24 top-16 h-72 w-72 rounded-full bg-teal-400/15 blur-3xl" />
+      <img
+        src="/images/DRMCLOGO.png"
+        alt=""
+        aria-hidden="true"
+        class="pointer-events-none absolute -bottom-24 -right-24 h-[420px] w-[420px] select-none object-contain opacity-[0.045] grayscale"
+      />
 
-      <!-- Top Hospital Identity -->
-      <div class="relative z-10 flex items-center gap-3.5">
-        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600/90 text-xl font-bold tracking-tight text-white ring-1 ring-white/20 shadow-lg">
-          D
+      <!-- Top Hospital Identity & Crest Lockup -->
+      <div class="relative z-10 space-y-5">
+        <div class="flex items-center gap-3">
+          <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white p-1.5 shadow-xl ring-4 ring-white/10 xl:h-[76px] xl:w-[76px]">
+            <img
+              src="/images/doh-logo.png"
+              alt="Department of Health logo"
+              class="h-full w-full object-contain"
+            />
+          </div>
+          <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white p-1.5 shadow-xl ring-4 ring-white/10 xl:h-[76px] xl:w-[76px]">
+            <img
+              src="/images/DRMCLOGO.png"
+              alt="Davao Regional Medical Center logo"
+              class="h-full w-full object-contain"
+            />
+          </div>
+          <div class="mx-1 h-11 w-px bg-white/15" aria-hidden="true" />
+          <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white p-1.5 shadow-xl ring-4 ring-white/10 xl:h-[76px] xl:w-[76px]">
+            <img
+              src="/images/PROCUREMENT%20LOGO.png"
+              alt="DRMC Procurement Office logo"
+              class="h-full w-full object-contain"
+            />
+          </div>
         </div>
+
         <div>
-          <p class="text-sm font-semibold tracking-wide text-white">
+          <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
+            Republic of the Philippines · Department of Health
+          </p>
+          <p class="mt-1 text-lg font-bold tracking-tight text-white xl:text-xl">
             Davao Regional Medical Center
           </p>
-          <p class="text-xs text-emerald-300/80">
-            Department of Health • Tagum City
+          <p class="mt-0.5 text-xs font-medium text-emerald-100/85">
+            Procurement Management Office · Tagum City
           </p>
         </div>
       </div>
 
-      <!-- Center System Value Proposition -->
-      <div class="relative z-10 my-auto max-w-md space-y-6">
-        <div class="inline-flex items-center gap-2 rounded-full bg-emerald-900/80 px-3 py-1 text-xs font-medium text-emerald-200 ring-1 ring-emerald-700/60">
-          <Building2 :size="14" class="text-emerald-400" />
-          <span>Hospital Procurement & Supply Chain Portal</span>
+      <!-- Center System Value Proposition & Planning Highlights -->
+      <div class="relative z-10 my-auto max-w-lg space-y-6">
+        <div class="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-xs font-medium text-emerald-100 ring-1 ring-white/15 backdrop-blur-xs">
+          <Building2 :size="14" aria-hidden="true" class="text-emerald-300" />
+          <span>Hospital Procurement &amp; Supply Chain Portal · RA 12009</span>
         </div>
 
-        <h1 class="text-3xl font-bold leading-tight tracking-tight text-white xl:text-4xl">
+        <h1 class="text-3xl font-bold leading-[1.15] tracking-tight text-white xl:text-[2.35rem]">
           Procurement Records &amp; Monitoring System
         </h1>
 
-        <p class="text-sm leading-relaxed text-emerald-100/75">
-          Centralized digital workspace for Project Procurement Management Plans (PPMP), unit budget allocations, and real-time review tracking across medical and administrative departments.
+        <p class="text-sm leading-relaxed text-emerald-100/90">
+          Unified digital workspace for end-user PPMP submissions, PBDC budget reconciliation, and Annual Procurement Plan (APP) consolidation across medical and administrative units.
         </p>
-
-        <!-- Feature Highlights -->
-        <div class="grid grid-cols-2 gap-4 pt-2">
-          <div class="rounded-xl border border-emerald-800/70 bg-emerald-900/40 p-3.5">
-            <FileCheck2 :size="18" class="text-emerald-400" />
-            <p class="mt-2 text-xs font-semibold text-white">PPMP Tracking</p>
-            <p class="mt-0.5 text-[11px] leading-normal text-emerald-200/70">
-              End-to-end submission &amp; unit head approvals
-            </p>
-          </div>
-
-          <div class="rounded-xl border border-emerald-800/70 bg-emerald-900/40 p-3.5">
-            <Activity :size="18" class="text-emerald-400" />
-            <p class="mt-2 text-xs font-semibold text-white">Audit &amp; Oversight</p>
-            <p class="mt-0.5 text-[11px] leading-normal text-emerald-200/70">
-              Transparent status monitoring &amp; budget visibility
-            </p>
-          </div>
-        </div>
       </div>
 
       <!-- Bottom Institutional Footer -->
-      <div class="relative z-10 flex items-center justify-between border-t border-emerald-800/60 pt-6 text-xs text-emerald-300/70">
-        <span>DRMC Procurement Management Office</span>
-        <span>Internal Enterprise System</span>
+      <div class="relative z-10 flex items-center justify-between gap-4 border-t border-white/15 pt-5 text-xs text-emerald-100/85">
+        <span class="italic">&ldquo;We Procure with Purpose, We Serve with Integrity.&rdquo;</span>
+        <span class="shrink-0 font-medium text-emerald-300">DRMC · ISO QMS</span>
       </div>
     </aside>
 
     <!-- RIGHT AUTHENTICATION WORKSPACE -->
-    <main class="flex flex-1 flex-col justify-between px-4 py-8 sm:px-8 lg:px-12">
+    <main class="relative flex flex-1 flex-col justify-between px-4 py-8 sm:px-8 lg:px-12">
       <!-- Top Spacer / Mobile Brand Header -->
       <div class="mx-auto w-full max-w-md lg:hidden">
         <div class="flex flex-col items-center text-center">
-          <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-700 text-2xl font-bold text-white shadow-md ring-4 ring-emerald-700/10">
-            D
+          <div class="flex items-center justify-center gap-3">
+            <div class="flex h-16 w-16 items-center justify-center rounded-full bg-white p-1.5 shadow-md ring-1 ring-slate-200 sm:h-[72px] sm:w-[72px]">
+              <img
+                src="/images/doh-logo.png"
+                alt="Department of Health logo"
+                class="h-full w-full object-contain"
+              />
+            </div>
+            <div class="flex h-16 w-16 items-center justify-center rounded-full bg-white p-1.5 shadow-md ring-1 ring-slate-200 sm:h-[72px] sm:w-[72px]">
+              <img
+                src="/images/DRMCLOGO.png"
+                alt="Davao Regional Medical Center logo"
+                class="h-full w-full object-contain"
+              />
+            </div>
+            <div class="flex h-16 w-16 items-center justify-center rounded-full bg-white p-1.5 shadow-md ring-1 ring-slate-200 sm:h-[72px] sm:w-[72px]">
+              <img
+                src="/images/PROCUREMENT%20LOGO.png"
+                alt="DRMC Procurement Office logo"
+                class="h-full w-full object-contain"
+              />
+            </div>
           </div>
-          <h1 class="mt-3.5 text-xl font-bold tracking-tight text-slate-900">
+          <h1 class="mt-4 text-xl font-bold tracking-tight text-slate-900">
             DRMC Procurement System
           </h1>
-          <p class="mt-0.5 text-xs text-slate-500">
-            Davao Regional Medical Center
+          <p class="mt-0.5 text-xs text-slate-600">
+            Davao Regional Medical Center · Department of Health
           </p>
         </div>
       </div>
@@ -307,9 +337,33 @@ async function handleLogin() {
       </div>
 
       <!-- Bottom Copyright / Support Note -->
-      <footer class="mx-auto w-full max-w-md text-center text-xs text-slate-400">
-        &copy; {{ new Date().getFullYear() }} Davao Regional Medical Center. All rights reserved.
+      <footer class="mx-auto w-full max-w-md space-y-1 text-center text-xs text-slate-600">
+        <p>&copy; {{ new Date().getFullYear() }} Davao Regional Medical Center. All rights reserved.</p>
+        <p>
+          Logo:
+          <a
+            href="https://commons.wikimedia.org/wiki/File:DOH_Logo.png"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline hover:text-slate-900"
+          >Department of Health</a>,
+          <a
+            href="https://creativecommons.org/licenses/by-sa/4.0"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline hover:text-slate-900"
+          >CC BY-SA 4.0</a>, via Wikimedia Commons
+        </p>
       </footer>
+
+      <!-- NPC COR Seal (Bottom-Right Corner) -->
+      <div class="mt-4 flex justify-end lg:mt-0 lg:absolute lg:bottom-6 lg:right-8">
+        <img
+          src="/images/CORSeal-2026.png"
+          alt="National Privacy Commission DPO/DPS Seal of Registration"
+          class="h-24 w-auto object-contain sm:h-28"
+        />
+      </div>
     </main>
   </div>
 </template>

@@ -23,6 +23,11 @@ public class APPConfiguration : IEntityTypeConfiguration<APP>
         builder.Property(a => a.Status)
             .HasMaxLength(50)
             .IsRequired();
+        builder.Property(a => a.APPType)
+            .HasMaxLength(30)
+            .HasDefaultValue("Indicative")
+            .IsRequired();
+        builder.Property(a => a.RevisedReason).HasMaxLength(2000);
 
         builder.Property(a => a.RevisionNo)
             .IsRequired();
@@ -43,6 +48,11 @@ public class APPConfiguration : IEntityTypeConfiguration<APP>
         builder.HasOne(a => a.PreparedByUser)
             .WithMany()
             .HasForeignKey(a => a.PreparedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(a => a.CAORecommendedByUser)
+            .WithMany()
+            .HasForeignKey(a => a.CAORecommendedByUserId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(a => a.RecommendedByUser)

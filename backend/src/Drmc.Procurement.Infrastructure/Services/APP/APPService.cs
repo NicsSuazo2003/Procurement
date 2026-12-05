@@ -32,9 +32,26 @@ public class APPService : IAPPService
             PlanningYearId = app.PlanningYearId,
             APPReference = app.APPReference,
             Status = app.Status,
+            APPType = app.APPType == "Updated"
+                ? "Updated"
+                : (app.RevisedReason is null ? app.APPType : "Revised"),
             RevisionNo = app.RevisionNo,
             TotalEstimatedBudget = app.Categories.Sum(
                 category => category.TotalEstimatedBudget),
+            TotalEPABudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsEarlyProcurementActivity)
+                .Sum(i => i.EstimatedBudget),
+            TotalPSDBMCSEBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsPSDBMCSE)
+                .Sum(i => i.EstimatedBudget),
+            TotalMOOE = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.MOOE ?? 0m),
+            TotalCapitalOutlay = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.CapitalOutlay ?? 0m),
             CreatedAt = app.CreatedAt,
             CategoryCount = app.Categories.Count,
             ItemCount = app.Categories.Sum(
@@ -52,8 +69,11 @@ public class APPService : IAPPService
                         .ThenInclude(x => x.PPMPItem)
                             .ThenInclude(x => x.PPMP)
             .Include(x => x.PreparedByUser)
+            .Include(x => x.CAORecommendedByUser)
             .Include(x => x.RecommendedByUser)
             .Include(x => x.ApprovedByUser)
+            .Include(x => x.Approvals)
+            .Include(x => x.Distributions)
             .FirstOrDefaultAsync(x => x.APPId == id);
 
         if (app == null)
@@ -66,8 +86,15 @@ public class APPService : IAPPService
 
     public async Task<GenerateAPPResultDto> GenerateAsync(
         int planningYearId,
-        int createdBy)
+        int createdBy,
+        string appType = "Indicative")
     {
+        if (appType is not ("Indicative" or "Final"))
+        {
+            throw new InvalidOperationException(
+                "APP type must be Indicative or Final.");
+        }
+
         var planningYear = await _context.PlanningYears
             .FirstOrDefaultAsync(x =>
                 x.PlanningYearId == planningYearId);
@@ -87,24 +114,38 @@ public class APPService : IAPPService
                 "The authenticated user does not exist or is inactive.");
         }
 
-        // Initial business rule: one APP per planning year.
+        // Keep one APP of each planning type for a planning year.
         var existingAPP = await _context.APPs
-            .AnyAsync(x => x.PlanningYearId == planningYearId);
+            .AnyAsync(x =>
+                x.PlanningYearId == planningYearId &&
+                x.APPType == appType);
 
         if (existingAPP)
         {
             throw new InvalidOperationException(
-                "An APP already exists for this planning year. " +
-                "Use the existing APP to add subsequently reviewed PPMPs.");
+                $"A {appType} APP already exists for this planning year.");
         }
 
-        // Only reviewed PPMPs for the selected planning year are eligible.
+        if (appType == "Final" &&
+            !await _context.APPs.AnyAsync(x =>
+                x.PlanningYearId == planningYearId &&
+                x.APPType == "Indicative" &&
+                x.Status == APPStatuses.Approved))
+        {
+            throw new InvalidOperationException(
+                "The Indicative APP must be approved before generating the Final APP.");
+        }
+
+        // Indicative APPs use PBDC-approved PPMPs; final APPs include all
+        // approved PPMPs, including those consolidated into the indicative APP.
         var reviewedPPMPs = await _context.PPMPs
             .Include(x => x.Items)
             .Include(x => x.Department)
             .Where(x =>
                 x.PlanningYearId == planningYearId &&
-                x.Status == "Reviewed")
+                (x.Status == "Approved by PBDC" ||
+                 (appType == "Final" && x.Status == "Included in APP")) &&
+                x.PBDCStatus == "Approved")
             .ToListAsync();
 
         if (reviewedPPMPs.Count == 0)
@@ -132,6 +173,7 @@ public class APPService : IAPPService
                 $"APP-{planningYear.Year}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
 
             Status = APPStatuses.Draft,
+            APPType = appType,
             CreatedAt = now,
             Categories = []
         };
@@ -174,8 +216,11 @@ public class APPService : IAPPService
         // Mark source PPMPs as included in the APP.
         foreach (var ppmp in reviewedPPMPs)
         {
-            ppmp.Status = "Included in APP";
-            ppmp.UpdatedAt = now;
+            if (ppmp.Status != "Included in APP")
+            {
+                ppmp.Status = "Included in APP";
+                ppmp.UpdatedAt = now;
+            }
         }
 
         // SaveChanges is atomic and works with the configured SQL retry strategy.
@@ -222,7 +267,8 @@ public class APPService : IAPPService
             .Include(x => x.Department)
             .Where(x =>
                 x.PlanningYearId == app.PlanningYearId &&
-                x.Status == "Reviewed")
+                x.Status == "Approved by PBDC" &&
+                x.PBDCStatus == "Approved")
             .ToListAsync();
 
         if (reviewedPPMPs.Count == 0)
@@ -245,7 +291,9 @@ public class APPService : IAPPService
 
         // Prevent a PPMP item from being linked to an APP more than once.
         var alreadyLinkedItemIds = await _context.APPItemSources
-            .Where(x => ppmpItemIds.Contains(x.PPMPItemId))
+            .Where(x =>
+                ppmpItemIds.Contains(x.PPMPItemId) &&
+                x.APPItem.APPCategory.APPId == appId)
             .Select(x => x.PPMPItemId)
             .ToListAsync();
 
@@ -301,6 +349,259 @@ public class APPService : IAPPService
         return BuildAPPResult(app, reviewedPPMPs.Count);
     }
 
+    public async Task<APPDetailDto> ReviseAsync(
+        int appId,
+        int revisedBy,
+        string reason)
+    {
+        var app = await _context.APPs
+            .FirstOrDefaultAsync(x => x.APPId == appId);
+        if (app is null)
+        {
+            throw new KeyNotFoundException("The APP record does not exist.");
+        }
+
+        if (app.Status != APPStatuses.Approved)
+        {
+            throw new InvalidOperationException(
+                "Only an approved APP can be revised.");
+        }
+
+        var normalizedReason = reason?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedReason))
+        {
+            throw new InvalidOperationException(
+                "A reason is required to revise an APP.");
+        }
+
+        if (normalizedReason.Length > 2000)
+        {
+            throw new InvalidOperationException(
+                "The revision reason cannot exceed 2000 characters.");
+        }
+
+        if (!await IsActiveProcurementStaffAsync(revisedBy))
+        {
+            throw new InvalidOperationException(
+                "Only active Procurement Staff can revise an APP.");
+        }
+
+        app.RevisionNo++;
+        app.RevisedReason = normalizedReason;
+        if (app.APPType == "Final")
+        {
+            app.APPType = "Updated";
+        }
+        app.Status = APPStatuses.Draft;
+        app.PreparedByUserId = null;
+        app.PreparedAt = null;
+        app.CAORecommendedByUserId = null;
+        app.CAORecommendedAt = null;
+        app.RecommendedByUserId = null;
+        app.RecommendedAt = null;
+        app.ApprovedByUserId = null;
+        app.ApprovedAt = null;
+        _context.APPApprovals.Add(new APPApproval
+        {
+            APPId = appId,
+            ApprovedBy = revisedBy,
+            ApprovalStage = "Revision",
+            Action = "Revised",
+            Remarks = normalizedReason,
+            ActedAt = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+        return await GetByIdAsync(appId)
+            ?? throw new InvalidOperationException(
+                "The APP was revised, but its details could not be retrieved.");
+    }
+
+    public async Task<APPDetailDto> UpdateAPPItemAsync(
+        int appId,
+        int appItemId,
+        int updatedBy,
+        UpdateAPPItemRequest request)
+    {
+        var app = await _context.APPs
+            .Include(x => x.Categories)
+                .ThenInclude(x => x.Items)
+            .FirstOrDefaultAsync(x => x.APPId == appId);
+
+        if (app == null)
+        {
+            throw new KeyNotFoundException("The APP record does not exist.");
+        }
+
+        if (app.Status != APPStatuses.Draft)
+        {
+            throw new InvalidOperationException(
+                "Only a Draft APP can have its project details updated.");
+        }
+
+        var item = app.Categories
+            .SelectMany(c => c.Items)
+            .FirstOrDefault(i => i.APPItemId == appItemId);
+
+        if (item == null)
+        {
+            throw new KeyNotFoundException("The APP item does not exist.");
+        }
+
+        item.PAPCode = request.PAPCode?.Trim();
+        item.ObjectCode = request.ObjectCode?.Trim();
+        item.ProcurementProjectName = string.IsNullOrWhiteSpace(request.ProcurementProjectName)
+            ? item.ProcurementProjectName
+            : request.ProcurementProjectName.Trim();
+        item.GeneralDescription = request.GeneralDescription?.Trim();
+        item.Classification = request.Classification?.Trim();
+        item.ModeOfProcurement = request.ModeOfProcurement?.Trim();
+        item.BidEvaluationCriteria = request.BidEvaluationCriteria?.Trim();
+        item.IsEarlyProcurementActivity = request.IsEarlyProcurementActivity;
+        item.IsPSDBMCSE = request.IsPSDBMCSE;
+        item.MarginalizedSectorConsideration = request.MarginalizedSectorConsideration;
+        item.GreenTechnicalSpecifications = request.GreenTechnicalSpecifications;
+        item.TargetPRSubmissionDate = request.TargetPRSubmissionDate?.Trim();
+        item.StartOfProcurementActivity = request.StartOfProcurementActivity?.Trim();
+        item.EndOfProcurementActivity = request.EndOfProcurementActivity?.Trim();
+        item.SourceOfFunds = request.SourceOfFunds?.Trim();
+        item.MOOE = request.MOOE;
+        item.CapitalOutlay = request.CapitalOutlay;
+        item.MultiYearContractCost = request.MultiYearContractCost;
+        item.LifeCycleCost = request.LifeCycleCost;
+        item.ProcurementStrategyTools = request.ProcurementStrategyTools?.Trim();
+        item.ProspectiveBidders = request.ProspectiveBidders?.Trim();
+        item.PotentialObservers = request.PotentialObservers?.Trim();
+        item.ProcurementAgent = request.ProcurementAgent?.Trim();
+        item.CollaboratingEntities = request.CollaboratingEntities?.Trim();
+        item.Remarks = request.Remarks?.Trim();
+        item.IsUpdatedInRevision = app.RevisionNo > 1 || app.APPType == "Updated";
+
+        await _context.SaveChangesAsync();
+
+        return await GetByIdAsync(appId)
+            ?? throw new InvalidOperationException(
+                "The APP item was updated, but the APP details could not be retrieved.");
+    }
+
+    public async Task<APPDetailDto> DistributeAsync(
+        int appId,
+        int distributedBy,
+        string recipientUnit,
+        string? remarks)
+    {
+        var app = await _context.APPs
+            .FirstOrDefaultAsync(x => x.APPId == appId);
+        if (app is null)
+        {
+            throw new KeyNotFoundException("The APP record does not exist.");
+        }
+
+        if (app.Status != APPStatuses.Approved)
+        {
+            throw new InvalidOperationException(
+                "Only an approved APP can be distributed.");
+        }
+
+        var normalizedRecipient = recipientUnit?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedRecipient))
+        {
+            throw new InvalidOperationException(
+                "A recipient unit is required.");
+        }
+
+        if (normalizedRecipient.Length > 100)
+        {
+            throw new InvalidOperationException(
+                "Recipient unit cannot exceed 100 characters.");
+        }
+
+        if (!await IsActiveProcurementStaffAsync(distributedBy))
+        {
+            throw new InvalidOperationException(
+                "Only active Procurement Staff can distribute an APP.");
+        }
+
+        _context.APPDistributions.Add(new APPDistribution
+        {
+            APPId = appId,
+            RecipientUnit = normalizedRecipient,
+            DistributedBy = distributedBy,
+            DistributedAt = DateTime.UtcNow,
+            Remarks = remarks?.Trim()
+        });
+
+        await _context.SaveChangesAsync();
+        return await GetByIdAsync(appId)
+            ?? throw new InvalidOperationException(
+                "The APP distribution was recorded, but its details could not be retrieved.");
+    }
+
+    public async Task<APPDetailDto> AcknowledgeDistributionAsync(
+        int distributionId,
+        int acknowledgedBy)
+    {
+        var distribution = await _context.APPDistributions
+            .Include(x => x.APP)
+            .FirstOrDefaultAsync(x => x.APPDistributionId == distributionId);
+        if (distribution is null)
+        {
+            throw new KeyNotFoundException(
+                "The APP distribution record does not exist.");
+        }
+
+        var user = await _context.Users
+            .FirstOrDefaultAsync(x => x.UserId == acknowledgedBy && x.IsActive);
+        if (user is null)
+        {
+            throw new InvalidOperationException(
+                "The acknowledging user does not exist or is inactive.");
+        }
+
+        var recipientDepartment = user.DepartmentId.HasValue
+            ? await _context.Departments
+                .AsNoTracking()
+                .Where(x => x.DepartmentId == user.DepartmentId.Value)
+                .Select(x => new { x.DepartmentCode, x.DepartmentName })
+                .FirstOrDefaultAsync()
+            : null;
+        if (recipientDepartment is null ||
+            (!string.Equals(
+                 recipientDepartment.DepartmentCode,
+                 distribution.RecipientUnit,
+                 StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(
+                 recipientDepartment.DepartmentName,
+                 distribution.RecipientUnit,
+                 StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException(
+                "Only a user from the receiving unit can acknowledge this APP distribution.");
+        }
+
+        if (distribution.AcknowledgedAt.HasValue)
+        {
+            throw new InvalidOperationException(
+                "This APP distribution has already been acknowledged.");
+        }
+
+        distribution.AcknowledgedBy = acknowledgedBy;
+        distribution.AcknowledgedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        return await GetByIdAsync(distribution.APPId)
+            ?? throw new InvalidOperationException(
+                "The APP acknowledgment was recorded, but its details could not be retrieved.");
+    }
+
+    private Task<bool> IsActiveProcurementStaffAsync(int userId) =>
+        _context.Users
+            .AnyAsync(user =>
+                user.UserId == userId &&
+                user.IsActive &&
+                user.UserRoles.Any(userRole =>
+                    userRole.Role.RoleName == "Procurement Staff"));
+
     public Task<APPDetailDto> MarkPreparedAsync(int appId, int preparedBy) =>
         RecordApprovalAsync(
             appId,
@@ -318,12 +619,24 @@ public class APPService : IAPPService
             appId,
             recommendedBy,
             APPApprovalRoles.RecommendedBy,
-            APPStatuses.Prepared,
+            APPStatuses.CAORecommended,
             APPStatuses.Recommended,
             (query, at) => query.ExecuteUpdateAsync(setters => setters
                 .SetProperty(app => app.RecommendedByUserId, recommendedBy)
                 .SetProperty(app => app.RecommendedAt, at)
                 .SetProperty(app => app.Status, APPStatuses.Recommended)));
+
+    public Task<APPDetailDto> MarkCAORecommendedAsync(int appId, int recommendedBy) =>
+        RecordApprovalAsync(
+            appId,
+            recommendedBy,
+            APPApprovalRoles.CAORecommendedBy,
+            APPStatuses.Prepared,
+            APPStatuses.CAORecommended,
+            (query, at) => query.ExecuteUpdateAsync(setters => setters
+                .SetProperty(app => app.CAORecommendedByUserId, recommendedBy)
+                .SetProperty(app => app.CAORecommendedAt, at)
+                .SetProperty(app => app.Status, APPStatuses.CAORecommended)));
 
     public Task<APPDetailDto> MarkApprovedAsync(int appId, int approvedBy) =>
         RecordApprovalAsync(
@@ -371,13 +684,26 @@ public class APPService : IAPPService
                 "The authenticated user does not exist or is inactive.");
         }
 
-        if (!user.UserRoles.Any(x => x.Role.RoleName == requiredRole))
+        var allowedRoles = requiredRole switch
+        {
+            APPApprovalRoles.PreparedBy =>
+                new[] { APPApprovalRoles.PreparedBy, "Procurement Staff" },
+            APPApprovalRoles.CAORecommendedBy =>
+                new[] { APPApprovalRoles.CAORecommendedBy },
+            APPApprovalRoles.RecommendedBy =>
+                new[] { APPApprovalRoles.RecommendedBy, "BAC" },
+            APPApprovalRoles.ApprovedBy =>
+                new[] { APPApprovalRoles.ApprovedBy, "Medical Center Chief" },
+            _ => new[] { requiredRole }
+        };
+        if (!user.UserRoles.Any(x => allowedRoles.Contains(x.Role.RoleName)))
         {
             throw new InvalidOperationException(
-                $"The user must have the {requiredRole} role to perform this APP approval.");
+                "The user does not have a role authorized for this APP approval stage.");
         }
 
         if (app.PreparedByUserId == userId ||
+            app.CAORecommendedByUserId == userId ||
             app.RecommendedByUserId == userId ||
             app.ApprovedByUserId == userId)
         {
@@ -390,6 +716,7 @@ public class APPService : IAPPService
                 x.APPId == appId &&
                 x.Status == expectedStatus &&
                 x.PreparedByUserId == app.PreparedByUserId &&
+                x.CAORecommendedByUserId == app.CAORecommendedByUserId &&
                 x.RecommendedByUserId == app.RecommendedByUserId &&
                 x.ApprovedByUserId == app.ApprovedByUserId);
         var updatedCount = await updateApproval(updateQuery, DateTime.UtcNow);
@@ -399,6 +726,16 @@ public class APPService : IAPPService
             throw new InvalidOperationException(
                 "The APP changed while this sign-off was being recorded. Reload it and try again.");
         }
+
+        _context.APPApprovals.Add(new APPApproval
+        {
+            APPId = appId,
+            ApprovedBy = userId,
+            ApprovalStage = requiredRole,
+            Action = nextStatus,
+            ActedAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
 
         return await GetByIdAsync(appId)
             ?? throw new InvalidOperationException(
@@ -452,6 +789,7 @@ public class APPService : IAPPService
             APPId = app.APPId,
             APPReference = app.APPReference,
             Status = app.Status,
+            APPType = app.RevisedReason is null ? app.APPType : "Revised",
             IncludedPPMPCount = includedPPMPCount,
             CategoryCount = app.Categories.Count,
             ItemCount = app.Categories.Sum(
@@ -470,15 +808,45 @@ public class APPService : IAPPService
             CreatedBy = app.CreatedBy,
             APPReference = app.APPReference,
             Status = app.Status,
+            APPType = app.APPType,
+            RevisedReason = app.RevisedReason,
             RevisionNo = app.RevisionNo,
             TotalEstimatedBudget = app.Categories.Sum(
                 category => category.TotalEstimatedBudget),
+            TotalEPABudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsEarlyProcurementActivity)
+                .Sum(i => i.EstimatedBudget),
+            TotalPSDBMCSEBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => i.IsPSDBMCSE)
+                .Sum(i => i.EstimatedBudget),
+            TotalCompetitiveBiddingBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => string.Equals(i.ModeOfProcurement, "Public Bidding", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(i.ModeOfProcurement, "Competitive Bidding", StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.EstimatedBudget),
+            TotalAlternativeModesBudget = app.Categories
+                .SelectMany(c => c.Items)
+                .Where(i => !string.Equals(i.ModeOfProcurement, "Public Bidding", StringComparison.OrdinalIgnoreCase)
+                         && !string.Equals(i.ModeOfProcurement, "Competitive Bidding", StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.EstimatedBudget),
+            TotalMOOE = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.MOOE ?? 0m),
+            TotalCapitalOutlay = app.Categories
+                .SelectMany(c => c.Items)
+                .Sum(i => i.CapitalOutlay ?? 0m),
             CreatedAt = app.CreatedAt,
             ApprovedAt = app.ApprovedAt,
             PreparedByUserId = app.PreparedByUserId,
             PreparedByName = app.PreparedByUser?.FullName,
             PreparedByPosition = app.PreparedByUser?.Position,
             PreparedAt = app.PreparedAt,
+            CAORecommendedByUserId = app.CAORecommendedByUserId,
+            CAORecommendedByName = app.CAORecommendedByUser?.FullName,
+            CAORecommendedByPosition = app.CAORecommendedByUser?.Position,
+            CAORecommendedAt = app.CAORecommendedAt,
             RecommendedByUserId = app.RecommendedByUserId,
             RecommendedByName = app.RecommendedByUser?.FullName,
             RecommendedByPosition = app.RecommendedByUser?.Position,
@@ -486,6 +854,31 @@ public class APPService : IAPPService
             ApprovedByUserId = app.ApprovedByUserId,
             ApprovedByName = app.ApprovedByUser?.FullName,
             ApprovedByPosition = app.ApprovedByUser?.Position,
+            Approvals = app.Approvals
+                .OrderBy(x => x.ActedAt)
+                .Select(x => new APPApprovalDto
+                {
+                    APPApprovalId = x.APPApprovalId,
+                    ApprovalStage = x.ApprovalStage,
+                    Action = x.Action,
+                    Remarks = x.Remarks,
+                    ApprovedBy = x.ApprovedBy,
+                    ActedAt = x.ActedAt
+                })
+                .ToList(),
+            Distributions = app.Distributions
+                .OrderBy(x => x.DistributedAt)
+                .Select(x => new APPDistributionDto
+                {
+                    APPDistributionId = x.APPDistributionId,
+                    RecipientUnit = x.RecipientUnit,
+                    DistributedAt = x.DistributedAt,
+                    DistributedBy = x.DistributedBy,
+                    AcknowledgedAt = x.AcknowledgedAt,
+                    AcknowledgedBy = x.AcknowledgedBy,
+                    Remarks = x.Remarks
+                })
+                .ToList(),
 
             Categories = app.Categories.Select(category =>
                 new APPCategoryDto
@@ -513,6 +906,9 @@ public class APPService : IAPPService
                             Classification = item.Classification,
                             ModeOfProcurement = item.ModeOfProcurement,
                             BidEvaluationCriteria = item.BidEvaluationCriteria,
+                            IsEarlyProcurementActivity = item.IsEarlyProcurementActivity,
+                            IsPSDBMCSE = item.IsPSDBMCSE,
+                            IsUpdatedInRevision = item.IsUpdatedInRevision,
                             MarginalizedSectorConsideration = item.MarginalizedSectorConsideration,
                             GreenTechnicalSpecifications = item.GreenTechnicalSpecifications,
                             TargetPRSubmissionDate = item.TargetPRSubmissionDate,

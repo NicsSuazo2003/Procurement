@@ -10,7 +10,8 @@ public interface IAPPService
 
     Task<GenerateAPPResultDto> GenerateAsync(
         int planningYearId,
-        int createdBy);
+        int createdBy,
+        string appType = "Indicative");
 
         Task<GenerateAPPResultDto> AddReviewedPPMPsAsync(
             int appId,
@@ -18,7 +19,27 @@ public interface IAPPService
 
         Task<APPDetailDto> MarkPreparedAsync(int appId, int preparedBy);
 
+        Task<APPDetailDto> MarkCAORecommendedAsync(int appId, int recommendedBy);
+
         Task<APPDetailDto> MarkRecommendedAsync(int appId, int recommendedBy);
 
         Task<APPDetailDto> MarkApprovedAsync(int appId, int approvedBy);
+
+    Task<APPDetailDto> ReviseAsync(int appId, int revisedBy, string reason);
+
+    Task<APPDetailDto> DistributeAsync(
+        int appId,
+        int distributedBy,
+        string recipientUnit,
+        string? remarks);
+
+    Task<APPDetailDto> AcknowledgeDistributionAsync(
+        int distributionId,
+        int acknowledgedBy);
+
+    Task<APPDetailDto> UpdateAPPItemAsync(
+        int appId,
+        int appItemId,
+        int updatedBy,
+        UpdateAPPItemRequest request);
 }

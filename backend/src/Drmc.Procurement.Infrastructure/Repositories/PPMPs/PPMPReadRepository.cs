@@ -14,6 +14,23 @@ public sealed class PPMPReadRepository(ApplicationDbContext context) : IPPMPRead
         int pageSize,
         string[]? statuses,
         int? planningYear,
+        CancellationToken cancellationToken = default) =>
+        await GetPagedForSectionAsync(
+            departmentId,
+            null,
+            page,
+            pageSize,
+            statuses,
+            planningYear,
+            cancellationToken);
+
+    public async Task<PagedResult<PPMPDto>> GetPagedForSectionAsync(
+        int? departmentId,
+        int? sectionId,
+        int page,
+        int pageSize,
+        string[]? statuses,
+        int? planningYear,
         CancellationToken cancellationToken = default)
     {
         if (page < 1) page = 1;
@@ -24,6 +41,10 @@ public sealed class PPMPReadRepository(ApplicationDbContext context) : IPPMPRead
         if (departmentId.HasValue)
         {
             query = query.Where(ppmp => ppmp.DepartmentId == departmentId.Value);
+        }
+        if (sectionId.HasValue)
+        {
+            query = query.Where(ppmp => ppmp.Creator.SectionId == sectionId.Value);
         }
 
         if (planningYear.HasValue)
@@ -61,12 +82,22 @@ public sealed class PPMPReadRepository(ApplicationDbContext context) : IPPMPRead
 
     public async Task<PPPMSummaryDto> GetSummaryAsync(
         int? departmentId,
+        CancellationToken cancellationToken = default) =>
+        await GetSummaryForSectionAsync(departmentId, null, cancellationToken);
+
+    public async Task<PPPMSummaryDto> GetSummaryForSectionAsync(
+        int? departmentId,
+        int? sectionId,
         CancellationToken cancellationToken = default)
     {
         var query = context.PPMPs.AsNoTracking().AsQueryable();
         if (departmentId.HasValue)
         {
             query = query.Where(ppmp => ppmp.DepartmentId == departmentId.Value);
+        }
+        if (sectionId.HasValue)
+        {
+            query = query.Where(ppmp => ppmp.Creator.SectionId == sectionId.Value);
         }
 
         var countsByStatus = await query
@@ -100,15 +131,24 @@ public sealed class PPMPReadRepository(ApplicationDbContext context) : IPPMPRead
         {
             PPMPId = ppmp.PPMPId,
             PPMPReference = ppmp.PPMPReference,
+            PPMPNumber = ppmp.PPMPNumber,
+            IsAddendum = ppmp.IsAddendum,
+            PlanType = ppmp.PlanType,
             PPMPType = ppmp.PPMPType,
             DepartmentId = ppmp.DepartmentId,
             DepartmentName = ppmp.Department.DepartmentName,
+            EndUserUnitName = ppmp.Creator.Section != null
+                ? ppmp.Creator.Section.SectionName
+                : ppmp.Department.DepartmentName,
             PlanningYearId = ppmp.PlanningYearId,
             PlanningYear = ppmp.PlanningYear.Year,
             CreatedBy = ppmp.CreatedBy,
             CreatedByName = ppmp.Creator.FullName,
             Status = ppmp.Status,
             EstimatedBudget = ppmp.EstimatedBudget,
+            ApprovedWFPBudget = ppmp.ApprovedWFPBudget,
+            PBDCStatus = ppmp.PBDCStatus,
+            PBDCRecordNumber = ppmp.PBDCRecordNumber,
             CreatedAt = ppmp.CreatedAt,
             SubmittedAt = ppmp.SubmittedAt,
             UpdatedAt = ppmp.UpdatedAt,
@@ -119,19 +159,34 @@ public sealed class PPMPReadRepository(ApplicationDbContext context) : IPPMPRead
         int id,
         int? departmentId,
         CancellationToken cancellationToken = default) =>
-        context.PPMPs
+        GetByIdForSectionAsync(id, departmentId, null, cancellationToken);
+
+    public async Task<PPMPDetailDto?> GetByIdForSectionAsync(
+        int id,
+        int? departmentId,
+        int? sectionId,
+        CancellationToken cancellationToken = default)
+    {
+        var detail = await context.PPMPs
             .AsNoTracking()
             .AsSplitQuery()
             .Where(ppmp =>
                 ppmp.PPMPId == id &&
-                (!departmentId.HasValue || ppmp.DepartmentId == departmentId.Value))
+                (!departmentId.HasValue || ppmp.DepartmentId == departmentId.Value) &&
+                (!sectionId.HasValue || ppmp.Creator.SectionId == sectionId.Value))
             .Select(ppmp => new PPMPDetailDto
             {
                 PPMPId = ppmp.PPMPId,
                 PPMPReference = ppmp.PPMPReference,
+                PPMPNumber = ppmp.PPMPNumber,
+                IsAddendum = ppmp.IsAddendum,
+                PlanType = ppmp.PlanType,
                 PPMPType = ppmp.PPMPType,
                 DepartmentId = ppmp.DepartmentId,
                 DepartmentName = ppmp.Department.DepartmentName,
+                EndUserUnitName = ppmp.Creator.Section != null
+                    ? ppmp.Creator.Section.SectionName
+                    : ppmp.Department.DepartmentName,
                 PlanningYearId = ppmp.PlanningYearId,
                 PlanningYear = ppmp.PlanningYear.Year,
                 CreatedBy = ppmp.CreatedBy,
@@ -139,9 +194,30 @@ public sealed class PPMPReadRepository(ApplicationDbContext context) : IPPMPRead
                 CreatedByPosition = ppmp.Creator.Position,
                 Status = ppmp.Status,
                 EstimatedBudget = ppmp.EstimatedBudget,
+                ApprovedWFPBudget = ppmp.ApprovedWFPBudget,
+                PBDCStatus = ppmp.PBDCStatus,
+                PBDCRecordNumber = ppmp.PBDCRecordNumber,
+                PBDCReviewedAt = ppmp.PBDCReviewedAt,
+                PBDCApprovedAt = ppmp.PBDCApprovedAt,
+                PBDCRemarks = ppmp.PBDCRemarks,
                 CreatedAt = ppmp.CreatedAt,
                 SubmittedAt = ppmp.SubmittedAt,
                 UpdatedAt = ppmp.UpdatedAt,
+                UnitHeadReturnReason = ppmp.Approvals
+                    .Where(approval => approval.ApprovalType == "Unit Head Return")
+                    .OrderByDescending(approval => approval.ApprovedAt)
+                    .Select(approval => approval.Remarks)
+                    .FirstOrDefault(),
+                UnitHeadApprovedByName = ppmp.Approvals
+                    .Where(approval => approval.ApprovalType == "Unit Head Approval")
+                    .OrderByDescending(approval => approval.ApprovedAt)
+                    .Select(approval => approval.Approver.FullName)
+                    .FirstOrDefault(),
+                UnitHeadApprovedByPosition = ppmp.Approvals
+                    .Where(approval => approval.ApprovalType == "Unit Head Approval")
+                    .OrderByDescending(approval => approval.ApprovedAt)
+                    .Select(approval => approval.Approver.Position)
+                    .FirstOrDefault(),
                 Items = ppmp.Items
                     .Select(item => new PPMPItemDto
                     {
@@ -176,22 +252,123 @@ public sealed class PPMPReadRepository(ApplicationDbContext context) : IPPMPRead
                                 SectionName = allocation.Section.SectionName,
                                 Quantity = allocation.Quantity
                             })
+                            .ToList(),
+                        TeamAllocations = item.TeamAllocations
+                            .Select(allocation => new PPMPItemTeamAllocationDto
+                            {
+                                TeamId = allocation.TeamId,
+                                TeamCode = allocation.Team.TeamCode,
+                                TeamName = allocation.Team.TeamName,
+                                Quantity = allocation.Quantity
+                            })
                             .ToList()
                     })
                     .ToList()
             })
             .FirstOrDefaultAsync(cancellationToken);
 
+        if (detail is not null)
+        {
+            detail.LinkedAPPs = await context.APPItemSources
+                .AsNoTracking()
+                .Where(source => source.PPMPItem.PPMPId == detail.PPMPId)
+                .Select(source => new LinkedPPMPAppDto
+                {
+                    AppId = source.APPItem.APPCategory.APP.APPId,
+                    AppReference = source.APPItem.APPCategory.APP.APPReference,
+                    AppType = source.APPItem.APPCategory.APP.APPType,
+                    Status = source.APPItem.APPCategory.APP.Status
+                })
+                .Distinct()
+                .OrderBy(app => app.AppId)
+                .ToListAsync(cancellationToken);
+
+            detail.MarketScoping = await context.PPMPMarketScopings
+                .AsNoTracking()
+                .Where(s => s.PPMPId == detail.PPMPId)
+                .Select(s => new PPMPMarketScopingDto
+                {
+                    PPMPMarketScopingId = s.PPMPMarketScopingId,
+                    PPMPId = s.PPMPId,
+                    ProjectName = s.ProjectName,
+                    EstimatedBudget = s.EstimatedBudget,
+                    PeriodFrom = s.PeriodFrom,
+                    PeriodTo = s.PeriodTo,
+                    ExpectedDeliveryDate = s.ExpectedDeliveryDate,
+                    RepresentativeName = s.RepresentativeName,
+                    RepresentativeDesignation = s.RepresentativeDesignation,
+                    ActivityConsultations = s.ActivityConsultations,
+                    ActivitySummitsFora = s.ActivitySummitsFora,
+                    ActivityTechnicalReports = s.ActivityTechnicalReports,
+                    ActivityBrochuresPublications = s.ActivityBrochuresPublications,
+                    ActivityPriceSourcing = s.ActivityPriceSourcing,
+                    ActivityPhilGepsWebsite = s.ActivityPhilGepsWebsite,
+                    ActivityOther = s.ActivityOther,
+                    ActivityOtherText = s.ActivityOtherText,
+                    CostEstimateStatus = s.CostEstimateStatus,
+                    CostEstimateRecommendation = s.CostEstimateRecommendation,
+                    DesignSpecStatus = s.DesignSpecStatus,
+                    DesignSpecRecommendation = s.DesignSpecRecommendation,
+                    TechnicalCriteriaStatus = s.TechnicalCriteriaStatus,
+                    TechnicalCriteriaRecommendation = s.TechnicalCriteriaRecommendation,
+                    DeliveryLeadTimeStatus = s.DeliveryLeadTimeStatus,
+                    DeliveryLeadTimeRecommendation = s.DeliveryLeadTimeRecommendation,
+                    StorageWarehousingStatus = s.StorageWarehousingStatus,
+                    StorageWarehousingRecommendation = s.StorageWarehousingRecommendation,
+                    IdentifiedRisksStatus = s.IdentifiedRisksStatus,
+                    IdentifiedRisksRecommendation = s.IdentifiedRisksRecommendation,
+                    PreparedByName = s.PreparedByName,
+                    PreparedByPosition = s.PreparedByPosition,
+                    PreparedAt = s.PreparedAt,
+                    ApprovedByName = s.ApprovedByName,
+                    ApprovedByPosition = s.ApprovedByPosition,
+                    ApprovedAt = s.ApprovedAt,
+                    UpdatedAt = s.UpdatedAt
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            detail.Documents = await context.PPMPDocuments
+                .AsNoTracking()
+                .Where(d => d.PPMPId == detail.PPMPId)
+                .OrderByDescending(d => d.UploadedAt)
+                .Select(d => new PPMPDocumentDto
+                {
+                    PPMPDocumentId = d.PPMPDocumentId,
+                    PPMPId = d.PPMPId,
+                    PPMPItemId = d.PPMPItemId,
+                    DocumentType = d.DocumentType,
+                    FileName = d.FileName,
+                    ContentType = d.ContentType,
+                    FileSizeBytes = d.FileSizeBytes,
+                    Remarks = d.Remarks,
+                    UploadedBy = d.UploadedBy,
+                    UploadedByName = d.Uploader.FullName,
+                    UploadedAt = d.UploadedAt
+                })
+                .ToListAsync(cancellationToken);
+        }
+
+        return detail;
+    }
+
     public Task<List<PPMPChangeHistoryDto>> GetChangeHistoryAsync(
         int id,
         int? departmentId,
+        CancellationToken cancellationToken = default) =>
+        GetChangeHistoryForSectionAsync(id, departmentId, null, cancellationToken);
+
+    public Task<List<PPMPChangeHistoryDto>> GetChangeHistoryForSectionAsync(
+        int id,
+        int? departmentId,
+        int? sectionId,
         CancellationToken cancellationToken = default) =>
         context.PPMPChangeHistories
             .AsNoTracking()
             .AsSplitQuery()
             .Where(history =>
                 history.PPMPId == id &&
-                (!departmentId.HasValue || history.PPMP.DepartmentId == departmentId.Value))
+                (!departmentId.HasValue || history.PPMP.DepartmentId == departmentId.Value) &&
+                (!sectionId.HasValue || history.PPMP.Creator.SectionId == sectionId.Value))
             .OrderByDescending(history => history.ChangedAt)
             .ThenByDescending(history => history.ChangeHistoryId)
             .Select(history => new PPMPChangeHistoryDto

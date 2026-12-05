@@ -35,10 +35,23 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("APPType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("Indicative");
+
                     b.Property<DateTime?>("ApprovedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<int?>("ApprovedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CAORecommendedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("CAORecommendedByUserId")
                         .HasColumnType("int");
 
                     b.Property<DateTime>("CreatedAt")
@@ -62,6 +75,10 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Property<int?>("RecommendedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("RevisedReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<int>("RevisionNo")
                         .HasColumnType("int");
 
@@ -77,6 +94,8 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ApprovedByUserId");
 
+                    b.HasIndex("CAORecommendedByUserId");
+
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("PlanningYearId");
@@ -86,6 +105,46 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.HasIndex("RecommendedByUserId");
 
                     b.ToTable("APPs", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPApproval", b =>
+                {
+                    b.Property<int>("APPApprovalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("APPApprovalId"));
+
+                    b.Property<int>("APPId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ActedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("ApprovalStage")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("ApprovedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("APPApprovalId");
+
+                    b.HasIndex("APPId");
+
+                    b.HasIndex("ApprovedBy");
+
+                    b.ToTable("APPApprovals", (string)null);
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPCategory", b =>
@@ -114,6 +173,49 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("APPCategories", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPDistribution", b =>
+                {
+                    b.Property<int>("APPDistributionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("APPDistributionId"));
+
+                    b.Property<int>("APPId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("AcknowledgedBy")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DistributedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DistributedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RecipientUnit")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("APPDistributionId");
+
+                    b.HasIndex("APPId");
+
+                    b.HasIndex("AcknowledgedBy");
+
+                    b.HasIndex("DistributedBy");
+
+                    b.ToTable("APPDistributions", (string)null);
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPItem", b =>
@@ -165,6 +267,21 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
                     b.Property<bool?>("GreenTechnicalSpecifications")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("IsEarlyProcurementActivity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsPSDBMCSE")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsUpdatedInRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("ItemCode")
                         .IsRequired()
@@ -700,6 +817,9 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<int?>("SectionId")
+                        .HasColumnType("int");
+
                     b.HasKey("UserId");
 
                     b.HasIndex("DepartmentId");
@@ -709,6 +829,8 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("EmployeeNumber")
                         .IsUnique();
+
+                    b.HasIndex("SectionId");
 
                     b.ToTable("Users", (string)null);
                 });
@@ -840,6 +962,9 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("SectionId")
+                        .HasColumnType("int");
+
                     b.Property<string>("TeamCode")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -853,7 +978,12 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.HasKey("TeamId");
 
                     b.HasIndex("DepartmentId", "TeamCode")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[SectionId] IS NULL");
+
+                    b.HasIndex("SectionId", "TeamCode")
+                        .IsUnique()
+                        .HasFilter("[SectionId] IS NOT NULL");
 
                     b.ToTable("Teams", (string)null);
                 });
@@ -1028,6 +1158,10 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PPMPId"));
 
+                    b.Property<decimal?>("ApprovedWFPBudget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -1041,6 +1175,36 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<bool>("IsAddendum")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("PBDCApprovedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PBDCRecordNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PBDCRemarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("PBDCReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PBDCStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("Not Submitted");
+
+                    b.Property<string>("PPMPNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("PPMPReference")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1052,6 +1216,13 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("Initial");
+
+                    b.Property<string>("PlanType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Indicative");
 
                     b.Property<int>("PlanningYearId")
                         .HasColumnType("int");
@@ -1121,6 +1292,64 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.HasIndex("PPMPId");
 
                     b.ToTable("PPMPApprovals", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPDocument", b =>
+                {
+                    b.Property<int>("PPMPDocumentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PPMPDocumentId"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PPMPId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PPMPItemId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("StoredFileName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UploadedBy")
+                        .HasColumnType("int");
+
+                    b.HasKey("PPMPDocumentId");
+
+                    b.HasIndex("PPMPId");
+
+                    b.HasIndex("PPMPItemId");
+
+                    b.HasIndex("UploadedBy");
+
+                    b.ToTable("PPMPDocuments", (string)null);
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPItem", b =>
@@ -1236,6 +1465,191 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.ToTable("PPMPItems", (string)null);
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPItemTeamAllocation", b =>
+                {
+                    b.Property<int>("PPMPItemTeamAllocationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PPMPItemTeamAllocationId"));
+
+                    b.Property<int>("PPMPItemId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("TeamId")
+                        .HasColumnType("int");
+
+                    b.HasKey("PPMPItemTeamAllocationId");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("PPMPItemId", "TeamId")
+                        .IsUnique();
+
+                    b.ToTable("PPMPItemTeamAllocations", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPMarketScoping", b =>
+                {
+                    b.Property<int>("PPMPMarketScopingId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PPMPMarketScopingId"));
+
+                    b.Property<bool>("ActivityBrochuresPublications")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ActivityConsultations")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ActivityOther")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ActivityOtherText")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("ActivityPhilGepsWebsite")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ActivityPriceSourcing")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ActivitySummitsFora")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ActivityTechnicalReports")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ApprovedByPosition")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("CostEstimateRecommendation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("CostEstimateStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("DeliveryLeadTimeRecommendation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("DeliveryLeadTimeStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("DesignSpecRecommendation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("DesignSpecStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<decimal>("EstimatedBudget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("ExpectedDeliveryDate")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("IdentifiedRisksRecommendation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("IdentifiedRisksStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("PPMPId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PeriodFrom")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("PeriodTo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("PreparedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PreparedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("PreparedByPosition")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ProjectName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("RepresentativeDesignation")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("RepresentativeName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("StorageWarehousingRecommendation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("StorageWarehousingStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("TechnicalCriteriaRecommendation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("TechnicalCriteriaStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("PPMPMarketScopingId");
+
+                    b.HasIndex("PPMPId")
+                        .IsUnique();
+
+                    b.ToTable("PPMPMarketScopings", (string)null);
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPSectionAllocation", b =>
                 {
                     b.Property<int>("AllocationId")
@@ -1306,6 +1720,11 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ApprovedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "CAORecommendedByUser")
+                        .WithMany()
+                        .HasForeignKey("CAORecommendedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Creator")
                         .WithMany()
                         .HasForeignKey("CreatedBy")
@@ -1330,6 +1749,8 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
                     b.Navigation("ApprovedByUser");
 
+                    b.Navigation("CAORecommendedByUser");
+
                     b.Navigation("Creator");
 
                     b.Navigation("PlanningYear");
@@ -1337,6 +1758,25 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("PreparedByUser");
 
                     b.Navigation("RecommendedByUser");
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPApproval", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.APP.APP", "APP")
+                        .WithMany("Approvals")
+                        .HasForeignKey("APPId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Approver")
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("APP");
+
+                    b.Navigation("Approver");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPCategory", b =>
@@ -1356,6 +1796,32 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("APP");
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPDistribution", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.APP.APP", "APP")
+                        .WithMany("Distributions")
+                        .HasForeignKey("APPId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Acknowledger")
+                        .WithMany()
+                        .HasForeignKey("AcknowledgedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Distributor")
+                        .WithMany()
+                        .HasForeignKey("DistributedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("APP");
+
+                    b.Navigation("Acknowledger");
+
+                    b.Navigation("Distributor");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPItem", b =>
@@ -1473,7 +1939,14 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Organization.DepartmentSection", "Section")
+                        .WithMany()
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Department");
+
+                    b.Navigation("Section");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Identity.UserCategoryPreference", b =>
@@ -1533,7 +2006,14 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Organization.DepartmentSection", "Section")
+                        .WithMany()
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Department");
+
+                    b.Navigation("Section");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Organization.TeamMembership", b =>
@@ -1650,6 +2130,32 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("PPMP");
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPDocument", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.PPMP", "PPMP")
+                        .WithMany("Documents")
+                        .HasForeignKey("PPMPId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.PPMPItem", "PPMPItem")
+                        .WithMany()
+                        .HasForeignKey("PPMPItemId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "Uploader")
+                        .WithMany()
+                        .HasForeignKey("UploadedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PPMP");
+
+                    b.Navigation("PPMPItem");
+
+                    b.Navigation("Uploader");
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPItem", b =>
                 {
                     b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.ProcurementCategory", "Category")
@@ -1683,6 +2189,36 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("Team");
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPItemTeamAllocation", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.PPMPItem", "PPMPItem")
+                        .WithMany("TeamAllocations")
+                        .HasForeignKey("PPMPItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Organization.Team", "Team")
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PPMPItem");
+
+                    b.Navigation("Team");
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPMarketScoping", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.PPMP", "PPMP")
+                        .WithOne("MarketScoping")
+                        .HasForeignKey("Drmc.Procurement.Domain.Entities.Procurement.PPMPMarketScoping", "PPMPId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PPMP");
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPSectionAllocation", b =>
                 {
                     b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.PPMPItem", "PPMPItem")
@@ -1704,7 +2240,11 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APP", b =>
                 {
+                    b.Navigation("Approvals");
+
                     b.Navigation("Categories");
+
+                    b.Navigation("Distributions");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APPCategory", b =>
@@ -1765,12 +2305,18 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                 {
                     b.Navigation("Approvals");
 
+                    b.Navigation("Documents");
+
                     b.Navigation("Items");
+
+                    b.Navigation("MarketScoping");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PPMPItem", b =>
                 {
                     b.Navigation("SectionAllocations");
+
+                    b.Navigation("TeamAllocations");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementCategory", b =>

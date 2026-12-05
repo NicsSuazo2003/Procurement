@@ -119,6 +119,7 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<PrepareAPPCommand, APPDetailDto>, PrepareAPPHandler>();
         services.AddScoped<IRequestHandler<RecommendAPPCommand, APPDetailDto>, RecommendAPPHandler>();
         services.AddScoped<IRequestHandler<ApproveAPPCommand, APPDetailDto>, ApproveAPPHandler>();
+        services.AddScoped<IRequestHandler<UpdateAPPItemCommand, APPDetailDto>, UpdateAPPItemHandler>();
         services.AddScoped<IRequestHandler<AuthenticateUserQuery, UserDto?>, AuthenticateUserHandler>();
 
         services.AddScoped<IRequestHandler<GetPagedPPMPsQuery, PagedResult<PPMPDto>>, GetPagedPPMPsHandler>();
@@ -128,9 +129,11 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<CreatePPMPCommand, PPMPDetailDto>, CreatePPMPHandler>();
         services.AddScoped<IRequestHandler<SubmitPPMPCommand, PPMPDetailDto>, SubmitPPMPHandler>();
         services.AddScoped<IRequestHandler<ApprovePPMPCommand, PPMPDetailDto>, ApprovePPMPHandler>();
+        services.AddScoped<IRequestHandler<ReturnPPMPForRevisionCommand, PPMPDetailDto>, ReturnPPMPForRevisionHandler>();
         services.AddScoped<IRequestHandler<StartPPMPReviewCommand, PPMPDetailDto>, StartPPMPReviewHandler>();
         services.AddScoped<IRequestHandler<CompletePPMPReviewCommand, PPMPDetailDto>, CompletePPMPReviewHandler>();
         services.AddScoped<IRequestHandler<UpdatePPMPCommand, PPMPDetailDto>, UpdatePPMPHandler>();
+        services.AddScoped<IRequestHandler<ReconcilePPMPWithPBDCCommand, PPMPDetailDto>, ReconcilePPMPWithPBDCHandler>();
 
         return services;
     }
