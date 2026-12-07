@@ -685,6 +685,12 @@ static async Task SeedAPPApprovalTestAccountsTransactionAsync(
             "test.cao@drmc.local",
             "Chief Administrative Officer"),
         (
+            "TEST-APP-BAC-CHAIR-01",
+            "Test BAC Chairperson",
+            "Bids and Awards Committee Chairperson",
+            "test.bac-chairperson@drmc.local",
+            "Bids and Awards Committee Chairperson"),
+        (
             "TEST-APP-MCC-01",
             "Test Medical Center Chief",
             "Medical Center Chief test account",

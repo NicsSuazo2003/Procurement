@@ -59,6 +59,7 @@ const isLoading = ref(false)
 const isLoadingChangeHistory = ref(false)
 const isSubmitting = ref(false)
 const isExporting = ref(false)
+const activeDetailTab = ref<'items' | 'scoping' | 'history'>('items')
 
 const errorMessage = ref('')
 const successMessage = ref('')
@@ -123,6 +124,32 @@ const ppmpId = computed(() => {
 
 const currentStatus = computed<PPMPStatus | null>(() => {
   return (ppmp.value?.status as PPMPStatus) ?? null
+})
+
+const currentOwnerCue = computed<string>(() => {
+  switch (currentStatus.value) {
+    case 'Draft':
+      return 'Waiting on: End-user (Draft in progress)'
+    case 'For Unit Head Approval':
+      return 'Waiting on: Unit Head (Pending sign-off)'
+    case 'Returned by Unit Head':
+      return 'Waiting on: End-user (Needs corrections)'
+    case 'Approved by Unit Head':
+      return 'Waiting on: Procurement Staff (Ready for review)'
+    case 'Under Review':
+    case 'Updated':
+      return 'Waiting on: Procurement Staff (Under review)'
+    case 'Reviewed':
+      return 'Waiting on: PBDC (WFP budget reconciliation)'
+    case 'Returned by PBDC':
+      return 'Waiting on: End-user / Procurement Staff (WFP alignment)'
+    case 'Approved by PBDC':
+      return 'Waiting on: Procurement Staff (Ready for APP consolidation)'
+    case 'Included in APP':
+      return 'Completed: Consolidated into Annual Procurement Plan'
+    default:
+      return ''
+  }
 })
 
 const workflowStages = computed<WorkflowStageConfig[]>(() => {
@@ -257,6 +284,11 @@ const canPrepareFinalFromIndicative = computed(() =>
   (currentStatus.value === 'Approved by PBDC' || currentStatus.value === 'Included in APP'),
 )
 
+const canPbdcApproveWfp = computed(() =>
+  isPBDC.value &&
+  (currentStatus.value === 'Reviewed' || currentStatus.value === 'Returned by PBDC'),
+)
+
 const hasAvailableActions = computed(
   () =>
     canUnitHeadApprove.value ||
@@ -265,8 +297,20 @@ const hasAvailableActions = computed(
     canProcurementEdit.value ||
     canProcurementCompleteReview.value ||
     canEndUserSubmitToUnitHead.value ||
-    canPrepareFinalFromIndicative.value,
+    canPrepareFinalFromIndicative.value ||
+    canPbdcApproveWfp.value,
 )
+
+const currentUserRolesLabel = computed(() =>
+  authStore.roles.length > 0 ? authStore.roles.join(', ') : 'Signed-in User',
+)
+
+const shouldShowNonActorHint = computed(() => {
+  if (!currentStatus.value || currentStatus.value === 'Included in APP') return false
+  if (hasAvailableActions.value || canOpenPbdcReconciliation.value) return false
+  if (currentStatus.value === 'Approved by PBDC' && canAccessAPP.value) return false
+  return true
+})
 
 const shouldShowChangeHistory = computed(() =>
   currentStatus.value === 'Updated' ||
@@ -499,13 +543,19 @@ async function loadPPMP(): Promise<void> {
   }
 }
 
-onMounted(() => {
-  void loadPPMP()
+onMounted(async () => {
+  await loadPPMP()
+  if (route.query.saved === 'submitted') {
+    successMessage.value = 'PPMP submitted for Unit Head approval.'
+  } else if (route.query.saved === 'draft') {
+    successMessage.value = 'PPMP draft saved. You can attach Market Scoping / documents or submit when ready.'
+  }
 })
 
 watch(
   () => route.params.id,
   () => {
+    activeDetailTab.value = 'items'
     void loadPPMP()
   },
 )
@@ -654,6 +704,31 @@ function reviseReturnedPPMP(): void {
     name: 'ppmp-revise',
     params: { id: ppmpId.value },
   })
+}
+
+function approveWfpAsPbdc(): void {
+  if (!canPbdcApproveWfp.value || !ppmp.value || !ppmpId.value) return
+  const current = ppmp.value
+
+  requestConfirmation(
+    'Approve WFP Reconciliation',
+    `Confirm ${current.ppmpReference} matches the approved WFP budget of ${formattedBudget.value}? PPMP and PBDC record numbers will be auto-assigned if not already set.`,
+    'Approve WFP Match',
+    () =>
+      performAction(
+        () =>
+          ppmpApiService.reconcilePBDC(current.ppmpId, {
+            ppmpNumber: current.ppmpNumber,
+            isAddendum: current.isAddendum ?? false,
+            planType: current.planType,
+            pbdcRecordNumber: current.pbdcRecordNumber,
+            approvedWFPBudget: current.estimatedBudget,
+            pbdcStatus: 'Approved',
+            remarks: current.pbdcRemarks,
+          }),
+        'WFP reconciliation approved; PPMP is now Approved by PBDC and ready for APP consolidation.',
+      ),
+  )
 }
 
 // --------------------------------------------------
@@ -829,9 +904,17 @@ function formatHistoricalText(value: string | null): string {
       <!-- WORKFLOW PROGRESS TRACKER (SCREEN ONLY) -->
       <section class="print:hidden drmc-card p-5">
         <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Approval & Consolidation Progress
-          </span>
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Approval & Consolidation Progress
+            </span>
+            <p v-if="currentOwnerCue" class="mt-0.5 text-xs font-medium text-slate-700">
+              {{ currentOwnerCue }}
+            </p>
+            <p v-if="shouldShowNonActorHint" class="mt-0.5 text-xs text-slate-500">
+              You are signed in as <span class="font-medium text-slate-700">{{ currentUserRolesLabel }}</span>. No action button is shown because this step belongs to the role listed above.
+            </p>
+          </div>
           <span
             :class="[
               'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset',
@@ -957,6 +1040,15 @@ function formatHistoricalText(value: string | null): string {
           </div>
 
           <div class="flex flex-wrap gap-2.5">
+            <RouterLink
+              v-if="canEndUserSubmitToUnitHead"
+              :to="{ name: 'ppmp-create', params: { id: ppmp.ppmpId } }"
+              class="drmc-btn-secondary"
+            >
+              <Pencil :size="17" aria-hidden="true" />
+              Edit Draft
+            </RouterLink>
+
             <button
               v-if="canEndUserSubmitToUnitHead"
               type="button"
@@ -1039,6 +1131,17 @@ function formatHistoricalText(value: string | null): string {
               <ClipboardList :size="17" aria-hidden="true" />
               Prepare Final PPMP from Indicative
             </RouterLink>
+
+            <button
+              v-if="canPbdcApproveWfp"
+              type="button"
+              :disabled="isSubmitting"
+              class="drmc-btn-primary"
+              @click="approveWfpAsPbdc"
+            >
+              <CheckCircle :size="17" aria-hidden="true" />
+              Approve WFP Match (PBDC)
+            </button>
           </div>
         </div>
 
@@ -1050,8 +1153,80 @@ function formatHistoricalText(value: string | null): string {
         </p>
       </section>
 
-      <!-- GENERAL INFORMATION (SCREEN ONLY) -->
-      <section class="print:hidden drmc-card p-6">
+      <!-- SCREEN DETAIL TABS -->
+      <div
+        role="tablist"
+        aria-label="PPMP detail sections"
+        class="print:hidden flex flex-wrap gap-2 border-b border-slate-200 pb-2"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeDetailTab === 'items'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeDetailTab === 'items'
+              ? 'bg-brand-700 text-white shadow-xs'
+              : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+          "
+          @click="activeDetailTab = 'items'"
+        >
+          <span>Items &amp; Overview</span>
+          <span
+            class="rounded-full px-2 py-0.5 text-xs tabular-nums"
+            :class="activeDetailTab === 'items' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'"
+          >
+            {{ ppmp.items.length }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeDetailTab === 'scoping'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeDetailTab === 'scoping'
+              ? 'bg-brand-700 text-white shadow-xs'
+              : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+          "
+          @click="activeDetailTab = 'scoping'"
+        >
+          <span>Market Scoping &amp; Docs</span>
+          <span
+            class="rounded-full px-2 py-0.5 text-xs tabular-nums"
+            :class="activeDetailTab === 'scoping' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'"
+          >
+            {{ ppmp.documents?.length ?? 0 }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeDetailTab === 'history'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeDetailTab === 'history'
+              ? 'bg-brand-700 text-white shadow-xs'
+              : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+          "
+          @click="activeDetailTab = 'history'"
+        >
+          <span>Change History</span>
+          <span
+            class="rounded-full px-2 py-0.5 text-xs tabular-nums"
+            :class="activeDetailTab === 'history' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'"
+          >
+            {{ changeHistory.length }}
+          </span>
+        </button>
+      </div>
+
+      <!-- TAB 1: ITEMS & OVERVIEW -->
+      <div v-show="activeDetailTab === 'items'" role="tabpanel" class="print:hidden space-y-6">
+        <!-- GENERAL INFORMATION (SCREEN ONLY) -->
+        <section class="print:hidden drmc-card p-6">
         <div class="mb-5 flex items-center gap-2">
           <ClipboardList :size="19" class="text-brand-700" />
           <h2 class="text-base font-semibold text-slate-900">
@@ -1159,14 +1334,6 @@ function formatHistoricalText(value: string | null): string {
           </div>
         </div>
       </section>
-
-      <!-- RA 12009 MARKET SCOPING FORM & SUPPORTING DOCUMENTS (SCREEN ONLY) -->
-      <PPMPMarketScopingAndDocuments
-        :ppmp="ppmp"
-        @market-scoping-saved="handleMarketScopingSaved"
-        @document-uploaded="handleDocumentUploaded"
-        @document-deleted="handleDocumentDeleted"
-      />
 
       <!-- DRAFT NOTICE (SCREEN ONLY) -->
       <section
@@ -1491,12 +1658,32 @@ function formatHistoricalText(value: string | null): string {
           </div>
         </div>
       </section>
+      </div>
 
-      <!-- PROCUREMENT CHANGE HISTORY (SCREEN ONLY) -->
-      <section
-        v-if="shouldShowChangeHistory"
-        class="print:hidden drmc-card p-6"
-      >
+      <!-- TAB 2: MARKET SCOPING & SUPPORTING DOCS -->
+      <div v-show="activeDetailTab === 'scoping'" role="tabpanel" class="print:hidden">
+        <PPMPMarketScopingAndDocuments
+          :ppmp="ppmp"
+          @market-scoping-saved="handleMarketScopingSaved"
+          @document-uploaded="handleDocumentUploaded"
+          @document-deleted="handleDocumentDeleted"
+        />
+      </div>
+
+      <!-- TAB 3: PROCUREMENT CHANGE HISTORY & ADMIN INFO -->
+      <div v-show="activeDetailTab === 'history'" role="tabpanel" class="print:hidden space-y-6">
+        <div
+          v-if="!shouldShowChangeHistory"
+          class="drmc-card p-8 text-center text-sm text-slate-500"
+        >
+          No Procurement review changes have been recorded for this PPMP yet.
+        </div>
+
+        <!-- PROCUREMENT CHANGE HISTORY (SCREEN ONLY) -->
+        <section
+          v-if="shouldShowChangeHistory"
+          class="print:hidden drmc-card p-6"
+        >
         <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
             <ClipboardList
@@ -1939,6 +2126,7 @@ function formatHistoricalText(value: string | null): string {
           Workflow actions remain restricted to their assigned roles.
         </p>
       </section>
+      </div>
 
       <!-- ================================================================ -->
       <!-- OFFICIAL DRMC EXCEL PRINT TEMPLATE (HOP-QR-PRO-001) - PRINT ONLY -->

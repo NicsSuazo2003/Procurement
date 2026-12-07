@@ -1,6 +1,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import type {
+  PendingSupportingAttachment,
   PPMPItem,
   PPMPItemTeamAllocation,
   PPMPPlanningFields,
@@ -12,6 +13,7 @@ import type {
 } from '../models/master-data.types'
 import type {
   CreatePPMPRequest,
+  PPMPDetailApi,
   PPMPSubmissionType,
 } from '../models/ppmp-api.types'
 import {
@@ -48,6 +50,7 @@ interface ManualItemDraft {
   expectedDeliveryImplementationPeriod: string
   sourceOfFunds: string
   attachedSupportingDocuments: string
+  pendingAttachments: PendingSupportingAttachment[]
   unit: string
   unitPrice: number
   sectionAllocations: SectionAllocationDraft[]
@@ -101,6 +104,8 @@ export function useCreatePPMPViewModel() {
   const planType = ref<'Indicative' | 'Final'>('Indicative')
   const isAddendum = ref(false)
   const carriedFromReference = ref<string | null>(null)
+  const editingDraftReference = ref<string | null>(null)
+  const showSubmitConfirmModal = ref(false)
   const availableTeams = ref<TeamDto[]>([])
   const preferredCategories = ref<PlanningYearCategoryDto[]>([])
   const hasLoadedPreferences = ref(false)
@@ -203,6 +208,7 @@ export function useCreatePPMPViewModel() {
       projectType: 'Goods',
       preProcurementConference: null,
       ...getPPMPTemplateDefaults(getCategoryName(categoryId)),
+      pendingAttachments: [],
       unit: '',
       unitPrice: 0,
       sectionAllocations: getDefaultSectionAllocations(),
@@ -217,6 +223,7 @@ export function useCreatePPMPViewModel() {
       projectType: 'Goods',
       preProcurementConference: null,
       ...getPPMPTemplateDefaults(getCategoryName(categoryId)),
+      pendingAttachments: [],
       unit: '',
       unitPrice: 0,
       sectionAllocations: getDefaultSectionAllocations(),
@@ -399,6 +406,12 @@ export function useCreatePPMPViewModel() {
       return
     }
 
+    if ((draft.pendingAttachments?.length ?? 0) === 0 || !draft.attachedSupportingDocuments.trim()) {
+      pageError.value =
+        'Please attach at least one supporting document file (e.g. Purchase Request, Market Scoping Form).'
+      return
+    }
+
     if (!isSectionScopedUser.value && draft.sectionAllocations.length === 0) {
       pageError.value = 'Please select at least one department section for this item.'
       return
@@ -449,6 +462,8 @@ export function useCreatePPMPViewModel() {
       expectedDeliveryImplementationPeriod: draft.expectedDeliveryImplementationPeriod.trim(),
       sourceOfFunds: draft.sourceOfFunds.trim(),
       attachedSupportingDocuments: draft.attachedSupportingDocuments.trim(),
+      pendingAttachments: [...draft.pendingAttachments],
+      uploadedDocuments: [],
       quantity,
       unitPrice: Number(draft.unitPrice),
       sectionAllocations: draftSectionAllocations(draft),
@@ -747,6 +762,12 @@ export function useCreatePPMPViewModel() {
       return
     }
 
+    if ((draft.pendingAttachments?.length ?? 0) === 0 || !draft.attachedSupportingDocuments.trim()) {
+      pageError.value =
+        'Please attach at least one supporting document file (e.g. Purchase Request, Market Scoping Form).'
+      return
+    }
+
     if (!isSectionScopedUser.value && draft.sectionAllocations.length === 0) {
       pageError.value = 'Please select at least one department section for this item.'
       return
@@ -802,6 +823,8 @@ export function useCreatePPMPViewModel() {
       expectedDeliveryImplementationPeriod: draft.expectedDeliveryImplementationPeriod.trim(),
       sourceOfFunds: draft.sourceOfFunds.trim(),
       attachedSupportingDocuments: draft.attachedSupportingDocuments.trim(),
+      pendingAttachments: [...draft.pendingAttachments],
+      uploadedDocuments: [],
       quantity,
       unitPrice: Number(draft.unitPrice),
 
@@ -822,6 +845,15 @@ export function useCreatePPMPViewModel() {
   function cancelEditingItem(): void {
     editingLineId.value = null
     pageError.value = ''
+  }
+
+  async function removeItemUploadedDocument(item: PPMPItem, documentId: number): Promise<void> {
+    if (isEditMode.value && route.params.id) {
+      await ppmpApiService.deleteDocument(Number(route.params.id), documentId)
+    }
+    item.uploadedDocuments = (item.uploadedDocuments ?? []).filter(
+      (doc) => doc.ppmpDocumentId !== documentId,
+    )
   }
 
   function updateItemField(
@@ -1052,6 +1084,15 @@ export function useCreatePPMPViewModel() {
         pageError.value = `Item ${index + 1}: ABC per unit must have no more than two decimal places.`
         return false
       }
+
+      if (
+        item.catalogItemId === null &&
+        (item.pendingAttachments?.length ?? 0) + (item.uploadedDocuments?.length ?? 0) === 0
+      ) {
+        pageError.value =
+          `Item ${index + 1}: Please attach at least one supporting document file for Additional Sheet items (e.g. Purchase Request, Market Scoping Form).`
+        return false
+      }
     }
 
     return true
@@ -1232,11 +1273,6 @@ export function useCreatePPMPViewModel() {
   }
 
   onMounted(async () => {
-    if (isEditMode.value) {
-      pageError.value = 'Editing an existing Draft through the backend is not available yet.'
-      return
-    }
-
     await loadInitialData()
 
     if (masterDataError.value) return
@@ -1276,16 +1312,22 @@ export function useCreatePPMPViewModel() {
       await loadAvailableTeams()
     }
 
-    const sourcePpmpId = Number(route.query.fromPpmpId)
+    const editDraftId = isEditMode.value ? Number(route.params.id) : 0
+    const sourcePpmpId = editDraftId > 0 ? editDraftId : Number(route.query.fromPpmpId)
     let sourcePpmp = null
     if (Number.isInteger(sourcePpmpId) && sourcePpmpId > 0) {
       try {
         sourcePpmp = await ppmpApiService.getById(sourcePpmpId)
+        if (isEditMode.value && sourcePpmp.status !== 'Draft') {
+          pageError.value = 'Only Draft PPMPs can be edited here.'
+          return
+        }
       } catch (error) {
         pageError.value =
           error instanceof Error
             ? error.message
-            : 'Unable to load the source Indicative PPMP.'
+            : 'Unable to load the selected PPMP record.'
+        if (isEditMode.value) return
       }
     }
 
@@ -1310,18 +1352,27 @@ export function useCreatePPMPViewModel() {
     await loadPreferredCategories(initialPlanningYear.planningYearId)
 
     if (sourcePpmp) {
-      applySourcePPMP(sourcePpmp, initialPlanningYear.planningYearId)
+      applySourcePPMP(sourcePpmp, initialPlanningYear.planningYearId, isEditMode.value)
     }
   })
 
   function applySourcePPMP(
     source: Awaited<ReturnType<typeof ppmpApiService.getById>>,
     targetPlanningYearId: number,
+    preserveDraftMetadata = false,
   ): void {
-    carriedFromReference.value = source.ppmpReference
-    planType.value = 'Final'
-    submissionType.value = 'Supplemental'
-    isAddendum.value = false
+    if (preserveDraftMetadata) {
+      editingDraftReference.value = source.ppmpReference
+      carriedFromReference.value = null
+      planType.value = source.planType
+      submissionType.value = source.ppmpType
+      isAddendum.value = source.isAddendum ?? false
+    } else {
+      carriedFromReference.value = source.ppmpReference
+      planType.value = 'Final'
+      submissionType.value = 'Supplemental'
+      isAddendum.value = false
+    }
 
     const fallbackSection = isSectionScopedUser.value
       ? activeSections.value.find((section) => section.sectionId === authStore.user?.sectionId) ??
@@ -1379,6 +1430,10 @@ export function useCreatePPMPViewModel() {
         expectedDeliveryImplementationPeriod: item.expectedDeliveryImplementationPeriod,
         sourceOfFunds: item.sourceOfFunds,
         attachedSupportingDocuments: item.attachedSupportingDocuments,
+        pendingAttachments: [],
+        uploadedDocuments: (source.documents ?? []).filter(
+          (doc) => doc.ppmpItemId === item.ppmpItemId,
+        ),
         quantity: Number(item.quantity),
         unitPrice: Number(item.unitPrice),
         sectionAllocations,
@@ -1485,14 +1540,9 @@ export function useCreatePPMPViewModel() {
     }
   }
 
-  async function savePPMP(shouldSubmit = false): Promise<void> {
+  async function savePPMP(shouldSubmit = false, confirmed = false): Promise<void> {
     errors.value = []
     pageError.value = ''
-
-    if (isEditMode.value) {
-      pageError.value = 'Backend Draft editing is not implemented yet.'
-      return
-    }
 
     if (!selectedPlanningYearId.value) {
       pageError.value = 'Please select a planning year.'
@@ -1503,44 +1553,81 @@ export function useCreatePPMPViewModel() {
     if (!validateAllocations()) return
     if (shouldSubmit && !validateSubmissionFields()) return
 
-    if (
-      shouldSubmit &&
-      !window.confirm(
-        'Are you sure you want to submit this PPMP for Unit Head approval?',
-      )
-    ) {
+    if (shouldSubmit && !confirmed) {
+      showSubmitConfirmModal.value = true
       return
     }
 
+    showSubmitConfirmModal.value = false
     isSaving.value = true
-    let createdPPMPId: number | null = null
+    let targetPPMPId: number | null = isEditMode.value ? Number(route.params.id) : null
 
     try {
       const request = buildCreateRequest()
-      const created = await ppmpApiService.create(request)
-
-      createdPPMPId = created.ppmpId
-
-      if (shouldSubmit) {
-        await ppmpApiService.submit(created.ppmpId)
-
-        window.alert(
-          `PPMP ${created.ppmpReference} was successfully submitted for Unit Head approval.`,
-        )
+      let savedPPMP: PPMPDetailApi
+      if (isEditMode.value && targetPPMPId) {
+        savedPPMP = await ppmpApiService.updateDraft(targetPPMPId, {
+          reason: 'Draft updated',
+          items: request.items.map((item) => ({
+            ppmpItemId: null,
+            ...item,
+          })),
+        })
       } else {
-        window.alert(`PPMP ${created.ppmpReference} was successfully saved as a Draft.`)
+        savedPPMP = await ppmpApiService.create(request)
+        targetPPMPId = savedPPMP.ppmpId
       }
 
-      await navigateToPPMPList()
+      if (targetPPMPId) {
+        for (let index = 0; index < selectedItems.value.length; index++) {
+          const item = selectedItems.value[index]
+          const pending = item?.pendingAttachments ?? []
+          if (pending.length === 0) continue
+
+          const savedItemId = savedPPMP.items[index]?.ppmpItemId ?? null
+          for (const attachment of pending) {
+            await ppmpApiService.uploadDocument(targetPPMPId, {
+              file: attachment.file,
+              documentType: attachment.documentType,
+              ppmpItemId: savedItemId,
+            })
+          }
+          if (item) {
+            item.pendingAttachments = []
+          }
+        }
+      }
+
+      if (shouldSubmit && targetPPMPId) {
+        await ppmpApiService.submit(targetPPMPId)
+      }
+
+      if (targetPPMPId) {
+        await router.push({
+          name: 'ppmp-details',
+          params: { id: targetPPMPId },
+          query: { saved: shouldSubmit ? 'submitted' : 'draft' },
+        })
+      } else {
+        await navigateToPPMPList()
+      }
     } catch (error) {
-      if (createdPPMPId !== null && shouldSubmit) {
-        pageError.value = `The PPMP was created successfully as a Draft (ID: ${createdPPMPId}), but submission failed.`
+      if (targetPPMPId !== null && shouldSubmit && !isEditMode.value) {
+        pageError.value = `The PPMP was created as a Draft (ID: ${targetPPMPId}), but submission failed.`
       } else {
         pageError.value = error instanceof Error ? error.message : 'Unable to save the PPMP.'
       }
     } finally {
       isSaving.value = false
     }
+  }
+
+  function confirmSubmitPPMP(): void {
+    void savePPMP(true, true)
+  }
+
+  function cancelSubmitConfirm(): void {
+    showSubmitConfirmModal.value = false
   }
 
   function formatCurrency(amount: number): string {
@@ -1601,6 +1688,11 @@ export function useCreatePPMPViewModel() {
     hasLoadedPreferences,
     isAllocationBalanced,
     isLoading,
+    isEditMode,
+    editingDraftReference,
+    showSubmitConfirmModal,
+    confirmSubmitPPMP,
+    cancelSubmitConfirm,
     isLoadingCatalogueItems,
     loadAvailableTeams,
     isLoadingCategories,
@@ -1620,6 +1712,7 @@ export function useCreatePPMPViewModel() {
     removeItem,
     removeItemSection,
     removeItemTeamAllocation,
+    removeItemUploadedDocument,
     currentUserName,
     currentUserPosition,
     navigateToPPMPList,

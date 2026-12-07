@@ -397,6 +397,32 @@ function openRecord(id: number): void {
   void router.push({ name: 'ppmp-details', params: { id } })
 }
 
+function getNextActorCue(status: PPMPStatus): string {
+  switch (status) {
+    case 'Draft':
+      return 'Next: End-user (Submit)'
+    case 'For Unit Head Approval':
+      return 'Next: Unit Head'
+    case 'Returned by Unit Head':
+      return 'Next: End-user (Revise)'
+    case 'Approved by Unit Head':
+      return 'Next: Procurement Staff (Review)'
+    case 'Under Review':
+    case 'Updated':
+      return 'Next: Procurement Staff (Complete)'
+    case 'Reviewed':
+      return 'Next: PBDC (WFP Check)'
+    case 'Returned by PBDC':
+      return 'Next: End-user / Procurement'
+    case 'Approved by PBDC':
+      return 'Next: Add to APP'
+    case 'Included in APP':
+      return 'Consolidated in APP'
+    default:
+      return ''
+  }
+}
+
 const filteredRecords = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
 
@@ -675,6 +701,9 @@ const filteredRecords = computed(() => {
                     <span :class="['h-1.5 w-1.5 rounded-full', getPPMPStatusStyle(record.status).dot]" />
                     {{ record.status }}
                   </span>
+                  <p v-if="getNextActorCue(record.status)" class="mt-1 text-[11px] text-slate-500">
+                    {{ getNextActorCue(record.status) }}
+                  </p>
                 </td>
 
                 <td class="whitespace-nowrap px-3 py-4 text-right text-slate-400">

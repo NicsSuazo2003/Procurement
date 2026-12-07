@@ -48,14 +48,22 @@ public sealed class UpdatePPMPHandler(
             throw new InvalidOperationException($"PPMP with ID {command.Id} was not found.");
         }
 
-        if (isEndUserRevision &&
+        if (command.IsDraftSave)
+        {
+            if (ppmp.Status != "Draft")
+            {
+                throw new InvalidOperationException("Only Draft PPMPs can be updated in place.");
+            }
+        }
+        else if (isEndUserRevision &&
             ppmp.Status is not ("Returned by Unit Head" or "Returned by PBDC"))
         {
             throw new InvalidOperationException(
                 "Only PPMPs returned by the Unit Head or PBDC can be revised by the submitting End-user.");
         }
 
-        if (!isEndUserRevision &&
+        if (!command.IsDraftSave &&
+            !isEndUserRevision &&
             ppmp.Status is not ("Under Review" or "Returned by PBDC"))
         {
             throw new InvalidOperationException(
@@ -80,12 +88,14 @@ public sealed class UpdatePPMPHandler(
                 "You can only revise PPMPs for your assigned unit and sub-unit.");
         }
 
-        if (string.IsNullOrWhiteSpace(request.Reason))
+        if (!command.IsDraftSave && string.IsNullOrWhiteSpace(request.Reason))
         {
             throw new InvalidOperationException("A reason for the changes is required.");
         }
 
-        var reason = request.Reason.Trim();
+        var reason = string.IsNullOrWhiteSpace(request.Reason)
+            ? "Draft updated"
+            : request.Reason.Trim();
         if (reason.Length > 1000)
         {
             throw new InvalidOperationException("The change reason cannot exceed 1000 characters.");
@@ -310,14 +320,18 @@ public sealed class UpdatePPMPHandler(
             removedAllocations.AddRange(removedItem.SectionAllocations);
         }
 
-        if (changedItemCount == 0)
+        if (changedItemCount == 0 && !command.IsDraftSave)
         {
             throw new InvalidOperationException("No changes were detected in the submitted PPMP.");
         }
 
         history.UpdatedBudget = newBudget;
         ppmp.EstimatedBudget = newBudget;
-        if (isEndUserRevision)
+        if (command.IsDraftSave)
+        {
+            ppmp.Status = "Draft";
+        }
+        else if (isEndUserRevision)
         {
             ppmp.Status = "For Unit Head Approval";
             ppmp.SubmittedAt = DateTime.UtcNow;

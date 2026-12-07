@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { FileText, Pencil, ChevronDown, X, Trash2, Plus, Layers } from '@lucide/vue'
 
-import PPMPPlanningFieldsForm from './PPMPPlanningFieldsForm.vue'
+import PPMPSupportingDocumentsField from './PPMPSupportingDocumentsField.vue'
 import PPMPProjectTypeField from './PPMPProjectTypeField.vue'
 import type { PlanningYearCategoryDto } from '../models/master-data.types'
 import type { CreatePPMPViewModel } from '../viewmodels/useCreatePPMPViewModel'
@@ -31,6 +31,7 @@ type ItemListViewModel = Pick<
   | 'removeItem'
   | 'removeItemSection'
   | 'removeItemTeamAllocation'
+  | 'removeItemUploadedDocument'
   | 'startEditingItem'
   | 'toggleAllocationRow'
   | 'updateItemField'
@@ -469,9 +470,25 @@ const availableTeamsForEditingItem = computed(() =>
             </div>
           </div>
 
-          <PPMPPlanningFieldsForm
-            :model-value="editingItem"
-            @update:model-value="updateItemPlanningFields(editingItem, $event)"
+          <PPMPSupportingDocumentsField
+            v-if="editingItem.catalogItemId === null"
+            :model-value="editingItem.attachedSupportingDocuments"
+            :pending-attachments="editingItem.pendingAttachments ?? []"
+            :uploaded-documents="editingItem.uploadedDocuments ?? []"
+            :disabled="isSaving"
+            required
+            @update:model-value="
+              updateItemPlanningFields(editingItem, {
+                recommendedModeOfProcurement: editingItem.recommendedModeOfProcurement,
+                startOfProcurementActivity: editingItem.startOfProcurementActivity,
+                endOfProcurementActivity: editingItem.endOfProcurementActivity,
+                expectedDeliveryImplementationPeriod: editingItem.expectedDeliveryImplementationPeriod,
+                sourceOfFunds: editingItem.sourceOfFunds,
+                attachedSupportingDocuments: $event,
+              })
+            "
+            @update:pending-attachments="editingItem.pendingAttachments = $event"
+            @remove-uploaded="viewModel.removeItemUploadedDocument(editingItem, $event)"
           />
 
           <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-4">

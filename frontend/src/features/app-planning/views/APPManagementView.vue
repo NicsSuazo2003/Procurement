@@ -19,6 +19,7 @@ import {
 } from '@lucide/vue'
 
 import { useAuthStore } from '@/stores/auth'
+import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { masterDataApiService } from '@/features/ppmp-app/services/masterDataApiService'
 import type { PlanningYearCategoryDto, PlanningYearDto } from '@/features/ppmp-app/models/master-data.types'
 import { ppmpApiService } from '@/features/ppmp-app/services/ppmpApiService'
@@ -41,6 +42,7 @@ type APPItemSourceRecord = {
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const appApprovals = useAppApprovalsStore()
 
 const apps = ref<APPListRecord[]>([])
 const planningYears = ref<PlanningYearDto[]>([])
@@ -70,6 +72,7 @@ const distributionRemarks = ref('')
 const isSubmittingRevision = ref(false)
 const isRecordingDistribution = ref(false)
 const isExporting = ref<'drmc' | 'ngpa' | null>(null)
+const activeDetailTab = ref<'overview' | 'items' | 'distribution'>('overview')
 
 // In-app confirmation modal
 const pendingConfirmAction = ref<{
@@ -190,6 +193,79 @@ function canRecordApproval(action: APPApprovalAction): boolean {
   }
   return isAPPApprover.value && app.value.status === 'Recommended'
 }
+
+const currentUserRolesLabel = computed(() =>
+  authStore.roles.length > 0 ? authStore.roles.join(', ') : 'Signed-in User',
+)
+
+const nextSignOffGuide = computed(() => {
+  const currentApp = app.value
+  if (!currentApp) return null
+
+  switch (currentApp.status) {
+    case 'Draft':
+      return isAPPPreparer.value
+        ? {
+            isYourTurn: true,
+            title: 'Your turn: Prepare this APP for sign-off',
+            description:
+              'Check the consolidated items below (add any newly PBDC-approved PPMPs if needed), then click "Mark as Prepared" in the Prepared By card.',
+          }
+        : {
+            isYourTurn: false,
+            title: 'Waiting on: Bids and Awards Committee Secretariat (or Procurement Staff)',
+            description: `You are signed in as ${currentUserRolesLabel.value}. No sign-off button is shown because the draft must be marked as Prepared first.`,
+          }
+    case 'Prepared':
+      return isCAORecommender.value
+        ? {
+            isYourTurn: true,
+            title: 'Your turn: CAO Recommendation',
+            description:
+              'Review this APP and click "CAO Recommend" in the Chief Administrative Officer card below.',
+          }
+        : {
+            isYourTurn: false,
+            title: 'Waiting on: Chief Administrative Officer',
+            description: `You are signed in as ${currentUserRolesLabel.value}. No sign-off button is shown because this stage belongs to the Chief Administrative Officer.`,
+          }
+    case 'CAO Recommended':
+      return isAPPRecommender.value
+        ? {
+            isYourTurn: true,
+            title: 'Your turn: BAC Chairperson Recommendation',
+            description:
+              'Review this APP and click "Recommend APP" in the Bids and Awards Committee Chairperson card below.',
+          }
+        : {
+            isYourTurn: false,
+            title: 'Waiting on: Bids and Awards Committee Chairperson',
+            description: `You are signed in as ${currentUserRolesLabel.value}. No sign-off button is shown because this stage belongs to the Bids and Awards Committee Chairperson.`,
+          }
+    case 'Recommended':
+      return isAPPApprover.value
+        ? {
+            isYourTurn: true,
+            title: 'Your turn: Final HoPE Approval',
+            description:
+              'Review this APP and click "Approve APP" in the Medical Center Chief II card below to finalize it.',
+          }
+        : {
+            isYourTurn: false,
+            title: 'Waiting on: Medical Center Chief II (Head of the Procuring Entity)',
+            description: `You are signed in as ${currentUserRolesLabel.value}. No sign-off button is shown because final approval belongs to the Head of the Procuring Entity.`,
+          }
+    case 'Approved':
+      return {
+        isYourTurn: false,
+        title: 'Completed: This APP is fully approved and final',
+        description:
+          'All four sign-offs are complete. You can export HOP-QR-PRO-002 or NGPA 24-Col from the top bar.',
+      }
+    default:
+      return null
+  }
+})
 
 // --------------------------------------------------
 // RESILIENT FIELD RESOLVERS (HANDLES DTO VARIATIONS)
@@ -460,6 +536,7 @@ async function load(): Promise<void> {
       planningYearCategories.value = []
       await loadList()
     }
+    void appApprovals.refresh()
   } catch (error) {
     console.error('Unable to load APP records:', error)
     errorMessage.value = error instanceof Error
@@ -494,6 +571,7 @@ watch(
   () => route.params.id,
   () => {
     successMessage.value = ''
+    activeDetailTab.value = 'overview'
     void load()
   },
 )
@@ -936,8 +1014,8 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
             <label class="flex items-center gap-2 text-xs font-medium text-slate-600">
               APP version
               <select v-model="selectedAPPType" class="rounded border border-slate-300 bg-white px-2 py-1">
-                <option value="Indicative">Indicative</option>
-                <option value="Final">Final</option>
+                <option value="Indicative">Indicative (Before Final Budget / Early Procurement)</option>
+                <option value="Final">Final (After Official Budget / WFP Approval)</option>
               </select>
             </label>
           </div>
@@ -1140,13 +1218,101 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
         </div>
       </section>
 
-      <!-- REQUIRED APP SIGN-OFFS -->
+      <!-- APP DETAIL TABS -->
+      <div
+        role="tablist"
+        aria-label="APP detail sections"
+        class="flex flex-wrap gap-2 border-b border-slate-200 pb-2"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeDetailTab === 'overview'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeDetailTab === 'overview'
+              ? 'bg-brand-700 text-white shadow-xs'
+              : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+          "
+          @click="activeDetailTab = 'overview'"
+        >
+          <span>Sign-offs &amp; Consolidation</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeDetailTab === 'items'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeDetailTab === 'items'
+              ? 'bg-brand-700 text-white shadow-xs'
+              : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+          "
+          @click="activeDetailTab = 'items'"
+        >
+          <span>Consolidated Items</span>
+          <span
+            class="rounded-full px-2 py-0.5 text-xs tabular-nums"
+            :class="activeDetailTab === 'items' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'"
+          >
+            {{ totalConsolidatedItems }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeDetailTab === 'distribution'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
+          :class="
+            activeDetailTab === 'distribution'
+              ? 'bg-brand-700 text-white shadow-xs'
+              : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+          "
+          @click="activeDetailTab = 'distribution'"
+        >
+          <span>Distribution &amp; Revisions</span>
+          <span
+            class="rounded-full px-2 py-0.5 text-xs tabular-nums"
+            :class="activeDetailTab === 'distribution' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'"
+          >
+            {{ app.distributions?.length ?? 0 }}
+          </span>
+        </button>
+      </div>
+
+      <!-- TAB 1: SIGN-OFFS & CONSOLIDATION -->
+      <div v-show="activeDetailTab === 'overview'" role="tabpanel" class="space-y-6">
+        <!-- REQUIRED APP SIGN-OFFS -->
       <section class="drmc-card p-5">
         <div class="mb-4">
           <h2 class="text-base font-semibold text-slate-900">APP Approval Sign-offs</h2>
           <p class="mt-1 text-xs text-slate-500">
             Each stage is completed in order by a different assigned user. The APP is final only after HoPE approval.
           </p>
+        </div>
+
+        <div
+          v-if="nextSignOffGuide"
+          :class="[
+            'mb-4 flex items-start gap-3 rounded-xl border p-3.5 text-sm',
+            nextSignOffGuide.isYourTurn
+              ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+              : 'border-slate-200 bg-slate-50 text-slate-800',
+          ]"
+        >
+          <Info
+            :size="18"
+            :class="[
+              'mt-0.5 shrink-0',
+              nextSignOffGuide.isYourTurn ? 'text-emerald-700' : 'text-slate-500',
+            ]"
+          />
+          <div>
+            <p class="font-semibold">{{ nextSignOffGuide.title }}</p>
+            <p class="mt-0.5 text-xs opacity-90">{{ nextSignOffGuide.description }}</p>
+          </div>
         </div>
 
         <div class="grid gap-3 lg:grid-cols-4">
@@ -1207,11 +1373,52 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
         </div>
       </section>
 
-      <!-- APP REVISION & DISTRIBUTION (APPROVED APPs) -->
-      <section
-        v-if="app.status === 'Approved' || (app.distributions?.length ?? 0) > 0"
-        class="drmc-card space-y-4 p-5"
+      <!-- SUBSEQUENTLY REVIEWED PPMPS CALLOUT / ACTION BAR -->
+      <div
+        v-if="isProcurementStaff && app.status === 'Draft' && (pbdcApprovedPPMPCounts[app.planningYearId] ?? 0) > 0"
+        class="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 sm:flex-row sm:items-center"
       >
+        <div class="flex items-start gap-2.5">
+          <Layers :size="18" class="mt-0.5 shrink-0 text-amber-700" />
+          <div>
+            <p class="text-sm font-semibold text-amber-950">
+              {{ pbdcApprovedPPMPCounts[app.planningYearId] }} newly PBDC-approved PPMP(s) available for FY {{ getPlanningYear(app.planningYearId) }}
+            </p>
+            <p class="text-xs text-amber-800">
+              Consolidate them into this {{ app.appType }} APP draft.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          :disabled="isAddingReviewedPPMPs"
+          class="drmc-btn-primary shrink-0 shadow-xs"
+          @click="addReviewedPPMPs"
+        >
+          <Plus :size="16" />
+          {{
+            isAddingReviewedPPMPs
+              ? 'Consolidating...'
+              : `Add PPMPs (${pbdcApprovedPPMPCounts[app.planningYearId]})`
+          }}
+        </button>
+      </div>
+      </div>
+
+      <!-- TAB 3: APP REVISION & DISTRIBUTION -->
+      <div v-show="activeDetailTab === 'distribution'" role="tabpanel" class="space-y-6">
+        <div
+          v-if="app.status !== 'Approved' && (app.distributions?.length ?? 0) === 0"
+          class="drmc-card p-8 text-center text-sm text-slate-600"
+        >
+          Distribution tracking and Updated APP revisions become available once all 4 sign-offs are Approved.
+        </div>
+
+        <section
+          v-if="app.status === 'Approved' || (app.distributions?.length ?? 0) > 0"
+          class="drmc-card space-y-4 p-5"
+        >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-semibold text-slate-900">APP Revision &amp; Distribution</h2>
@@ -1298,39 +1505,10 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
           </table>
         </div>
       </section>
-
-      <!-- SUBSEQUENTLY REVIEWED PPMPS CALLOUT / ACTION BAR -->
-      <div
-        v-if="isProcurementStaff && app.status === 'Draft' && (pbdcApprovedPPMPCounts[app.planningYearId] ?? 0) > 0"
-        class="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 sm:flex-row sm:items-center"
-      >
-        <div class="flex items-start gap-2.5">
-          <Layers :size="18" class="mt-0.5 shrink-0 text-amber-700" />
-          <div>
-            <p class="text-sm font-semibold text-amber-950">
-              {{ pbdcApprovedPPMPCounts[app.planningYearId] }} newly PBDC-approved PPMP(s) available for FY {{ getPlanningYear(app.planningYearId) }}
-            </p>
-            <p class="text-xs text-amber-800">
-              Consolidate them into this {{ app.appType }} APP draft.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          :disabled="isAddingReviewedPPMPs"
-          class="drmc-btn-primary shrink-0 shadow-xs"
-          @click="addReviewedPPMPs"
-        >
-          <Plus :size="16" />
-          {{
-            isAddingReviewedPPMPs
-              ? 'Consolidating...'
-              : `Add PPMPs (${pbdcApprovedPPMPCounts[app.planningYearId]})`
-          }}
-        </button>
       </div>
 
+      <!-- TAB 2: CONSOLIDATED ITEMS -->
+      <div v-show="activeDetailTab === 'items'" role="tabpanel" class="space-y-6">
       <!-- SEARCH & COLUMN DENSITY BAR -->
       <div
         v-if="app.categories.length > 0"
@@ -1594,6 +1772,7 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
 
       <div v-if="app.categories.length === 0" class="drmc-card p-10 text-center text-sm text-slate-500">
         This APP draft has no category data.
+      </div>
       </div>
     </template>
   </div>

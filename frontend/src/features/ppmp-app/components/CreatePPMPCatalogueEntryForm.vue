@@ -11,7 +11,6 @@ import {
   Lock,
 } from '@lucide/vue'
 
-import PPMPPlanningFieldsForm from './PPMPPlanningFieldsForm.vue'
 import PPMPProjectTypeField from './PPMPProjectTypeField.vue'
 import type { PlanningYearCategoryDto } from '../models/master-data.types'
 import type { CreatePPMPViewModel } from '../viewmodels/useCreatePPMPViewModel'
@@ -365,12 +364,6 @@ async function handleAddCatalogueItem(): Promise<void> {
           />
         </div>
       </div>
-
-      <PPMPPlanningFieldsForm
-        :model-value="currentDraft"
-        :disabled="isSaving"
-        @update:model-value="Object.assign(currentDraft, $event)"
-      />
 
       <!-- STEP 2 NAVIGATION -->
       <div class="flex items-center justify-between border-t border-slate-200/80 pt-5">

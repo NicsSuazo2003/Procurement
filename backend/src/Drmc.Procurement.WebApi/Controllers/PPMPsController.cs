@@ -202,6 +202,23 @@ public class PPMPsController(
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
+    [HttpPut("{id:int}/draft")]
+    [Authorize(Roles = "End-user")]
+    public async Task<IActionResult> UpdateDraft(int id, [FromBody] UpdatePPMPRequest request)
+    {
+        var userId = GetUserId();
+        var departmentId = GetDepartmentId();
+        var sectionId = GetSectionId();
+        if (!userId.HasValue || !departmentId.HasValue || !sectionId.HasValue) return Forbid();
+        try
+        {
+            return Ok(await dispatcher.Send(
+                new UpdatePPMPCommand(id, request, userId.Value, departmentId, sectionId, IsDraftSave: true),
+                HttpContext.RequestAborted));
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     [HttpPatch("{id:int}/pbdc-reconciliation")]
     [Authorize(Roles = "PBDC")]
     public async Task<IActionResult> ReconcileWithPBDC(

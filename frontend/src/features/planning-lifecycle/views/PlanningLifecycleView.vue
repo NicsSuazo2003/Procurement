@@ -4,7 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { ppmpApiService, type PBDCReconciliationRequest } from '@/features/ppmp-app/services/ppmpApiService'
 import type { PPMPDetailApi, PPMPListApi } from '@/features/ppmp-app/models/ppmp-api.types'
-import { formatPHP } from '@/shared/utilities/ppmpUiHelpers'
+import { formatPHP, getPPMPStatusStyle } from '@/shared/utilities/ppmpUiHelpers'
 
 const ppmpList = ref<PPMPListApi[]>([])
 const selectedPPMPId = ref<number | null>(null)
@@ -71,7 +71,7 @@ async function selectPPMP(id: number): Promise<void> {
     selectedPPMPId.value = id
     selectedPPMP.value = await ppmpApiService.getById(id)
     reconciliation.value = {
-      ppmpNumber: selectedPPMP.value.ppmpNumber || selectedPPMP.value.ppmpReference,
+      ppmpNumber: selectedPPMP.value.ppmpNumber,
       isAddendum: selectedPPMP.value.isAddendum ?? false,
       planType: selectedPPMP.value.planType,
       pbdcRecordNumber: selectedPPMP.value.pbdcRecordNumber,
@@ -80,7 +80,12 @@ async function selectPPMP(id: number): Promise<void> {
         selectedPPMP.value.approvedWFPBudget > 0
           ? selectedPPMP.value.approvedWFPBudget
           : selectedPPMP.value.estimatedBudget,
-      pbdcStatus: validPBDCStatus(selectedPPMP.value.pbdcStatus),
+      pbdcStatus:
+        selectedPPMP.value.status === 'Reviewed' &&
+        (selectedPPMP.value.pbdcStatus === 'Not Submitted' ||
+          selectedPPMP.value.pbdcStatus === 'Submitted')
+          ? 'Approved'
+          : validPBDCStatus(selectedPPMP.value.pbdcStatus),
       remarks: selectedPPMP.value.pbdcRemarks,
     }
   } catch (err) {
@@ -101,6 +106,31 @@ async function reconcile(): Promise<void> {
       : 'PBDC/WFP reconciliation saved.'
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Unable to save reconciliation.'
+  } finally {
+    isSaving.value = false
+  }
+}
+
+async function quickApproveWFP(ppmp: PPMPListApi): Promise<void> {
+  if (!canReconcile.value || isSaving.value) return
+  isSaving.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    selectedPPMPId.value = ppmp.ppmpId
+    selectedPPMP.value = await ppmpApiService.reconcilePBDC(ppmp.ppmpId, {
+      ppmpNumber: ppmp.ppmpNumber,
+      isAddendum: ppmp.isAddendum ?? false,
+      planType: ppmp.planType,
+      pbdcRecordNumber: ppmp.pbdcRecordNumber,
+      approvedWFPBudget: ppmp.estimatedBudget,
+      pbdcStatus: 'Approved',
+      remarks: null,
+    })
+    await load()
+    message.value = `${ppmp.ppmpReference} approved against WFP (${formatPHP(ppmp.estimatedBudget)}) and ready for APP consolidation.`
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Unable to approve WFP reconciliation.'
   } finally {
     isSaving.value = false
   }
@@ -140,6 +170,111 @@ onMounted(async () => {
     <div v-if="message" role="status" aria-live="polite" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">{{ message }}</div>
     <div v-if="error" role="alert" aria-live="assertive" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-900">{{ error }}</div>
 
+    <div class="rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-xs text-blue-950">
+      <p class="font-semibold">How to complete PBDC / WFP Reconciliation:</p>
+      <p class="mt-1 text-blue-900">
+        1. Click <strong>Reconcile</strong> on a <strong>Reviewed</strong> PPMP below.
+        2. Confirm the <strong>Approved WFP Budget (PhP)</strong>.
+        3. Click <strong>Approve PBDC</strong> — Procurement Staff can then add it to the Annual Procurement Plan (APP).
+      </p>
+    </div>
+
+    <!-- PBDC QUEUE TABLE -->
+    <section class="drmc-card overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/70 px-6 py-4">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">PBDC Reconciliation Queue</h2>
+          <p class="mt-0.5 text-xs text-slate-500">
+            {{ eligiblePPMPs.length }} reviewed or PBDC-reconciled PPMP(s) available
+          </p>
+        </div>
+        <button
+          type="button"
+          :disabled="isLoading"
+          class="drmc-btn-secondary px-3.5 py-2 text-xs"
+          @click="load"
+        >
+          {{ isLoading ? 'Refreshing...' : 'Refresh Queue' }}
+        </button>
+      </div>
+
+      <div v-if="eligiblePPMPs.length === 0" class="p-10 text-center text-sm text-slate-500">
+        No PPMPs have completed Procurement Review yet. Reviewed PPMPs will appear here for WFP deliberation.
+      </div>
+
+      <div v-else class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+            <tr>
+              <th class="px-5 py-3">PPMP Reference</th>
+              <th class="px-5 py-3">Unit</th>
+              <th class="px-5 py-3">Plan Type</th>
+              <th class="px-5 py-3 text-right">Estimated Budget</th>
+              <th class="px-5 py-3">Status</th>
+              <th class="px-5 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr
+              v-for="item in eligiblePPMPs"
+              :key="item.ppmpId"
+              :class="selectedPPMPId === item.ppmpId ? 'bg-brand-50/40' : 'hover:bg-slate-50/70'"
+            >
+              <td class="whitespace-nowrap px-5 py-3.5 font-semibold text-brand-700">
+                <RouterLink :to="{ name: 'ppmp-details', params: { id: item.ppmpId } }" class="hover:underline">
+                  {{ item.ppmpReference }}
+                </RouterLink>
+                <p v-if="item.ppmpNumber" class="mt-0.5 font-mono text-[11px] font-normal text-slate-500">
+                  {{ item.ppmpNumber }}
+                </p>
+              </td>
+              <td class="px-5 py-3.5 font-medium text-slate-800">
+                {{ item.endUserUnitName || item.departmentName }}
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5 text-slate-600">
+                {{ item.planType }}
+                <span v-if="item.isAddendum" class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">Addendum</span>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5 text-right font-bold text-slate-900 tabular-nums">
+                {{ formatPHP(item.estimatedBudget) }}
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5">
+                <span
+                  :class="[
+                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset',
+                    getPPMPStatusStyle(item.status).pill,
+                  ]"
+                >
+                  <span :class="['h-1.5 w-1.5 rounded-full', getPPMPStatusStyle(item.status).dot]" />
+                  {{ item.status }}
+                </span>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5 text-right">
+                <div class="inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="drmc-btn-secondary px-2.5 py-1.5 text-xs"
+                    @click="selectPPMP(item.ppmpId)"
+                  >
+                    {{ selectedPPMPId === item.ppmpId ? 'Selected' : 'Inspect / Return' }}
+                  </button>
+                  <button
+                    v-if="canReconcile && (item.status === 'Reviewed' || item.status === 'Returned by PBDC')"
+                    type="button"
+                    :disabled="isSaving"
+                    class="drmc-btn-primary px-2.5 py-1.5 text-xs"
+                    @click="quickApproveWFP(item)"
+                  >
+                    Approve WFP Match
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="drmc-card p-6">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-4">
         <div>
@@ -173,7 +308,7 @@ onMounted(async () => {
           <input
             v-model="reconciliation.ppmpNumber"
             :disabled="!selectedPPMP"
-            placeholder="Assign PPMP No."
+            placeholder="Auto-generated on approval if blank"
             class="drmc-input mt-1.5 disabled:cursor-not-allowed disabled:bg-slate-50"
           />
         </label>
@@ -203,7 +338,7 @@ onMounted(async () => {
           <input
             v-model="reconciliation.pbdcRecordNumber"
             :disabled="!selectedPPMP"
-            placeholder="Enter the PBDC-assigned record number"
+            placeholder="Auto-generated on approval if blank"
             class="drmc-input mt-1.5 disabled:cursor-not-allowed disabled:bg-slate-50"
           />
         </label>

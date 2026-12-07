@@ -117,8 +117,12 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<GenerateAPPCommand, GenerateAPPResultDto>, GenerateAPPHandler>();
         services.AddScoped<IRequestHandler<AddReviewedPPMPsCommand, GenerateAPPResultDto>, AddReviewedPPMPsHandler>();
         services.AddScoped<IRequestHandler<PrepareAPPCommand, APPDetailDto>, PrepareAPPHandler>();
+        services.AddScoped<IRequestHandler<RecommendAPPByCAOCommand, APPDetailDto>, RecommendAPPByCAOHandler>();
         services.AddScoped<IRequestHandler<RecommendAPPCommand, APPDetailDto>, RecommendAPPHandler>();
         services.AddScoped<IRequestHandler<ApproveAPPCommand, APPDetailDto>, ApproveAPPHandler>();
+        services.AddScoped<IRequestHandler<ReviseAPPCommand, APPDetailDto>, ReviseAPPHandler>();
+        services.AddScoped<IRequestHandler<DistributeAPPCommand, APPDetailDto>, DistributeAPPHandler>();
+        services.AddScoped<IRequestHandler<AcknowledgeAPPDistributionCommand, APPDetailDto>, AcknowledgeAPPDistributionHandler>();
         services.AddScoped<IRequestHandler<UpdateAPPItemCommand, APPDetailDto>, UpdateAPPItemHandler>();
         services.AddScoped<IRequestHandler<AuthenticateUserQuery, UserDto?>, AuthenticateUserHandler>();
 

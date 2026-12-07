@@ -50,6 +50,7 @@ type ItemsViewModel = Pick<
   | 'removeItem'
   | 'removeItemSection'
   | 'removeItemTeamAllocation'
+  | 'removeItemUploadedDocument'
   | 'selectCategoryTab'
   | 'selectedItemsInCategory'
   | 'itemEntryMode'

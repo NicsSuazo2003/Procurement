@@ -1,3 +1,5 @@
+import type { PPMPDocumentApi } from './ppmp-api.types'
+
 export type PPMPStatus =
   | 'Draft'
   | 'For Unit Head Approval'
@@ -21,6 +23,12 @@ export interface PPMPItemTeamAllocation {
   teamCode?: string
   teamName?: string
   quantity: number
+}
+
+export interface PendingSupportingAttachment {
+  localId: string
+  documentType: string
+  file: File
 }
 
 export interface PPMPPlanningFields {
@@ -67,4 +75,6 @@ export interface PPMPItem {
   unitPrice: number
 
   sectionAllocations?: PPMPSectionAllocation[]
+  pendingAttachments?: PendingSupportingAttachment[]
+  uploadedDocuments?: PPMPDocumentApi[]
 }

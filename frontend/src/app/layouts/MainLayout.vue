@@ -23,12 +23,14 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useUnitHeadApprovalsStore } from '@/stores/unit-head-approvals'
 import { useProcurementReviewCountStore } from '@/stores/procurement-review-count'
+import { useAppApprovalsStore } from '@/stores/app-approvals'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const unitHeadApprovals = useUnitHeadApprovalsStore()
 const procurementReview = useProcurementReviewCountStore()
+const appApprovals = useAppApprovalsStore()
 
 const isMobileMenuOpen = ref(false)
 const isSidebarCollapsed = ref(false)
@@ -81,6 +83,12 @@ const isTeamManager = computed(() =>
 const isProcurementStaff = computed(() =>
   authStore.hasRole('Procurement Staff'),
 )
+const isPbdcUser = computed(() =>
+  authStore.hasRole('PBDC'),
+)
+const isAppApproverRole = computed(() =>
+  appApprovals.actionableAppStatuses.size > 0,
+)
 
 const unitHeadPendingCount = computed(() =>
   isUnitHead.value ? unitHeadApprovals.pendingCount : 0,
@@ -90,9 +98,28 @@ const procurementPendingCount = computed(() =>
   isProcurementStaff.value ? procurementReview.pendingCount : 0,
 )
 
-const totalPendingAlerts = computed(
-  () => unitHeadPendingCount.value + procurementPendingCount.value,
+const pbdcPendingCount = computed(() =>
+  isPbdcUser.value ? appApprovals.pendingPbdcCount : 0,
 )
+
+const appPendingCount = computed(() =>
+  isAppApproverRole.value ? appApprovals.pendingAppCount : 0,
+)
+
+const totalPendingAlerts = computed(
+  () =>
+    unitHeadPendingCount.value +
+    procurementPendingCount.value +
+    pbdcPendingCount.value +
+    appPendingCount.value,
+)
+
+const notificationTargetRoute = computed(() => {
+  if (unitHeadPendingCount.value > 0 || isUnitHead.value) return '/unit-head/ppmp-approvals'
+  if (procurementPendingCount.value > 0 || isProcurementStaff.value) return '/procurement-review'
+  if (pbdcPendingCount.value > 0 || isPbdcUser.value) return '/planning-lifecycle'
+  return '/app'
+})
 
 const navSections = computed(() => [
   {
@@ -144,16 +171,16 @@ const navSections = computed(() => [
           'Procurement Staff',
           'System Administrator',
         ]),
-        badge: 0,
-        badgeAria: '',
+        badge: pbdcPendingCount.value,
+        badgeAria: `${pbdcPendingCount.value} PPMP(s) awaiting PBDC reconciliation`,
       },
       {
         label: 'Annual Procurement Plans',
         to: '/app',
         icon: FileSpreadsheet,
         visible: canAccessAPPManagement.value,
-        badge: 0,
-        badgeAria: '',
+        badge: appPendingCount.value,
+        badgeAria: `${appPendingCount.value} APP(s) awaiting your sign-off`,
       },
       {
         // Hidden until Part 2 Steps 3-4 (PR + Pre-Procurement) and Part 3 (Bidding SOP) backend endpoints are built.
@@ -228,6 +255,9 @@ function refreshRoleBadges() {
   if (isProcurementStaff.value) {
     void procurementReview.refresh()
   }
+  if (isPbdcUser.value || isAppApproverRole.value) {
+    void appApprovals.refresh()
+  }
 }
 
 watch(
@@ -239,6 +269,7 @@ function handleUnauthorized() {
   authStore.logout(false)
   unitHeadApprovals.reset()
   procurementReview.reset()
+  appApprovals.reset()
   closeMobileMenu()
 
   if (router.currentRoute.value.name !== 'login') {
@@ -255,6 +286,7 @@ function handleLogout() {
   authStore.logout()
   unitHeadApprovals.reset()
   procurementReview.reset()
+  appApprovals.reset()
   closeMobileMenu()
   router.replace({ name: 'login' })
 }
@@ -263,7 +295,7 @@ onMounted(() => {
   window.addEventListener('drmc:unauthorized', handleUnauthorized)
   window.addEventListener('keydown', handleLayoutKeydown)
 
-  if (isUnitHead.value || isProcurementStaff.value) {
+  if (isUnitHead.value || isProcurementStaff.value || isPbdcUser.value || isAppApproverRole.value) {
     refreshRoleBadges()
     badgePollInterval = window.setInterval(refreshRoleBadges, 60_000)
   }
@@ -490,8 +522,8 @@ onUnmounted(() => {
         <div class="flex shrink-0 items-center gap-2 sm:gap-3.5">
           <!-- Notifications Shortcut -->
           <RouterLink
-            v-if="isUnitHead || isProcurementStaff"
-            :to="isUnitHead ? '/unit-head/ppmp-approvals' : '/procurement-review'"
+            v-if="isUnitHead || isProcurementStaff || isPbdcUser || isAppApproverRole"
+            :to="notificationTargetRoute"
             class="relative rounded-xl border border-transparent p-2 text-slate-500 transition hover:border-slate-200 hover:bg-slate-50 hover:text-brand-700"
             aria-label="Pending workflow notifications"
           >

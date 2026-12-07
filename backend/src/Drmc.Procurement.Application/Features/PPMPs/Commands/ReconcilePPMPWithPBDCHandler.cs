@@ -53,10 +53,32 @@ public sealed class ReconcilePPMPWithPBDCHandler(
                 "The approved WFP budget must match the PPMP estimated budget.");
         }
 
-        ppmp.PPMPNumber = request.PPMPNumber?.Trim();
+        var referenceYear = ExtractReferenceYear(ppmp.PPMPReference);
+        var trimmedPPMPNumber = request.PPMPNumber?.Trim();
+        var trimmedPBDCRecordNumber = request.PBDCRecordNumber?.Trim();
+
+        if (request.PBDCStatus == "Approved")
+        {
+            ppmp.PPMPNumber = !string.IsNullOrWhiteSpace(trimmedPPMPNumber)
+                ? trimmedPPMPNumber
+                : !string.IsNullOrWhiteSpace(ppmp.PPMPNumber)
+                    ? ppmp.PPMPNumber
+                    : $"PPMP-{referenceYear}-{ppmp.PPMPId:D4}";
+
+            ppmp.PBDCRecordNumber = !string.IsNullOrWhiteSpace(trimmedPBDCRecordNumber)
+                ? trimmedPBDCRecordNumber
+                : !string.IsNullOrWhiteSpace(ppmp.PBDCRecordNumber)
+                    ? ppmp.PBDCRecordNumber
+                    : $"PBDC-{referenceYear}-{ppmp.PPMPId:D4}";
+        }
+        else
+        {
+            ppmp.PPMPNumber = trimmedPPMPNumber;
+            ppmp.PBDCRecordNumber = trimmedPBDCRecordNumber;
+        }
+
         ppmp.IsAddendum = request.IsAddendum;
         ppmp.PlanType = request.PlanType;
-        ppmp.PBDCRecordNumber = request.PBDCRecordNumber?.Trim();
         ppmp.ApprovedWFPBudget = request.ApprovedWFPBudget;
         ppmp.PBDCStatus = request.PBDCStatus;
         ppmp.PBDCRemarks = request.Remarks?.Trim();
@@ -89,5 +111,19 @@ public sealed class ReconcilePPMPWithPBDCHandler(
                    cancellationToken)
                ?? throw new InvalidOperationException(
                    "The PPMP was reconciled, but its details could not be retrieved.");
+    }
+
+    private static int ExtractReferenceYear(string? ppmpReference)
+    {
+        if (!string.IsNullOrWhiteSpace(ppmpReference))
+        {
+            var parts = ppmpReference.Split('-');
+            if (parts.Length >= 2 && int.TryParse(parts[1], out var year) && year is >= 2000 and <= 2100)
+            {
+                return year;
+            }
+        }
+
+        return DateTime.UtcNow.Year;
     }
 }

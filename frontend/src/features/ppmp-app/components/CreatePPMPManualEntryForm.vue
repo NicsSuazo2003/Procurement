@@ -2,8 +2,8 @@
 import { computed, ref } from 'vue'
 import { Plus, Trash2, ArrowLeft, ArrowRight, Check } from '@lucide/vue'
 
-import PPMPPlanningFieldsForm from './PPMPPlanningFieldsForm.vue'
 import PPMPProjectTypeField from './PPMPProjectTypeField.vue'
+import PPMPSupportingDocumentsField from './PPMPSupportingDocumentsField.vue'
 import type { PlanningYearCategoryDto } from '../models/master-data.types'
 import type { CreatePPMPViewModel } from '../viewmodels/useCreatePPMPViewModel'
 import { isPPMPProjectType } from '../models/ppmp-template.defaults'
@@ -96,7 +96,9 @@ const isStep1Valid = computed(() => {
     monthPattern.test(d.endOfProcurementActivity) &&
     d.endOfProcurementActivity >= d.startOfProcurementActivity &&
     d.expectedDeliveryImplementationPeriod.trim().length > 0 &&
-    d.sourceOfFunds.trim().length > 0
+    d.sourceOfFunds.trim().length > 0 &&
+    d.pendingAttachments.length > 0 &&
+    d.attachedSupportingDocuments.trim().length > 0
   )
 })
 
@@ -244,10 +246,11 @@ async function handleAddManualItem(): Promise<void> {
         </div>
       </div>
 
-      <PPMPPlanningFieldsForm
-        :model-value="currentDraft"
+      <PPMPSupportingDocumentsField
+        v-model="currentDraft.attachedSupportingDocuments"
+        v-model:pending-attachments="currentDraft.pendingAttachments"
         :disabled="isSaving"
-        @update:model-value="Object.assign(currentDraft, $event)"
+        required
       />
 
       <!-- STEP 1 NAVIGATION -->

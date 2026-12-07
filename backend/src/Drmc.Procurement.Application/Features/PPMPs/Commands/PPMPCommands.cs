@@ -24,7 +24,8 @@ public sealed record UpdatePPMPCommand(
     UpdatePPMPRequest Request,
     int ChangedBy,
     int? DepartmentId = null,
-    int? SectionId = null) : ICommand<PPMPDetailDto>;
+    int? SectionId = null,
+    bool IsDraftSave = false) : ICommand<PPMPDetailDto>;
 public sealed record ReconcilePPMPWithPBDCCommand(
     int Id,
     ReconcilePPMPWithPBDCRequest Request,

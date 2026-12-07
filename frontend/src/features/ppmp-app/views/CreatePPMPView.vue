@@ -16,6 +16,11 @@ const {
   formatCurrency,
   hasLoadedPreferences,
   isLoading,
+  isEditMode,
+  editingDraftReference,
+  showSubmitConfirmModal,
+  confirmSubmitPPMP,
+  cancelSubmitConfirm,
   isLoadingCategories,
   isSaving,
   onPlanningYearChange,
@@ -53,7 +58,7 @@ function printPPMP(): void {
       <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-            Create Project Procurement Management Plan
+            {{ isEditMode ? `Edit Draft PPMP (${editingDraftReference || ''})` : 'Create Project Procurement Management Plan' }}
           </h1>
           <p class="mt-1 text-sm text-slate-500">
             Review Procurement's default items by category, include the items your unit needs, and add unlisted requirements on the Additional Sheet.
@@ -118,7 +123,7 @@ function printPPMP(): void {
               id="ppmp-planning-year"
               v-model.number="selectedPlanningYearId"
               class="drmc-input h-11 font-medium"
-              :disabled="isLoadingCategories || isSaving"
+              :disabled="isLoadingCategories || isSaving || isEditMode"
               @change="onPlanningYearChange"
             >
               <option :value="null" disabled>Select planning year</option>
@@ -160,7 +165,7 @@ function printPPMP(): void {
               id="ppmp-submission-type"
               v-model="submissionType"
               class="drmc-input h-11 font-medium"
-              :disabled="isSaving"
+              :disabled="isSaving || isEditMode"
             >
               <option value="Initial">Initial annual PPMP</option>
               <option value="Supplemental">Supplemental / Revised PPMP</option>
@@ -194,13 +199,13 @@ function printPPMP(): void {
               id="ppmp-plan-type"
               v-model="planType"
               class="drmc-input h-11 font-medium"
-              :disabled="isSaving"
+              :disabled="isSaving || isEditMode"
             >
-              <option value="Indicative">Indicative (NEP / Pre-GAA)</option>
-              <option value="Final">Final (Post-GAA)</option>
+              <option value="Indicative">Indicative — Preliminary Plan (Before Final Budget)</option>
+              <option value="Final">Final — Official Plan (After Budget Approval)</option>
             </select>
             <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-              Select Indicative during budget proposal or Final after GAA / final WFP approval.
+              Choose <strong>Indicative</strong> while the fiscal-year budget is still proposed, or <strong>Final</strong> once the official budget (GAA / WFP) is approved.
             </p>
           </div>
         </div>
@@ -308,6 +313,42 @@ function printPPMP(): void {
         </div>
       </template>
     </template>
+
+    <!-- IN-APP SUBMIT CONFIRMATION MODAL -->
+    <div
+      v-if="showSubmitConfirmModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="submit-confirm-title"
+      class="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+    >
+      <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <h2 id="submit-confirm-title" class="text-lg font-bold text-slate-900">
+          Submit PPMP for Unit Head Approval
+        </h2>
+        <p class="mt-2 text-sm text-slate-600">
+          Once submitted, this PPMP moves to your Unit Head's approval queue ({{ selectedItems.length }} item(s), {{ formatCurrency(estimatedBudget) }}). Continue?
+        </p>
+        <div class="mt-6 flex justify-end gap-2.5">
+          <button
+            type="button"
+            :disabled="isSaving"
+            class="drmc-btn-secondary"
+            @click="cancelSubmitConfirm"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            :disabled="isSaving"
+            class="drmc-btn-primary"
+            @click="confirmSubmitPPMP"
+          >
+            {{ isSaving ? 'Submitting...' : 'Confirm & Submit' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 

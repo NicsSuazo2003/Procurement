@@ -237,6 +237,19 @@ export const ppmpApiService = {
     )
   },
 
+  updateDraft(
+    id: number,
+    request: UpdatePPMPRequest,
+  ): Promise<PPMPDetailApi> {
+    return apiRequest<PPMPDetailApi>(
+      `/PPMPs/${id}/draft`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(request),
+      },
+    )
+  },
+
   // =========================================================
   // COMPLETE PROCUREMENT REVIEW
   // =========================================================

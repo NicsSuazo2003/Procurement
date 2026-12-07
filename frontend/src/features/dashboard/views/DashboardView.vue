@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
   ClipboardList,
   Clock3,
@@ -17,12 +17,14 @@ import {
 } from '@lucide/vue'
 
 import { useAuthStore } from '@/stores/auth'
+import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { ppmpApiService } from '@/features/ppmp-app/services/ppmpApiService'
 import { countStatuses } from '@/shared/utilities/ppmpUiHelpers'
 import type { PPMPListApi } from '@/features/ppmp-app/models/ppmp-api.types'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const appApprovals = useAppApprovalsStore()
 
 const ppmpRecords = ref<PPMPListApi[]>([])
 const summary = ref({
@@ -66,6 +68,7 @@ interface DashboardSummaryCard {
   icon: typeof ClipboardList
   iconBg: string
   accentBorder: string
+  to: RouteLocationRaw
 }
 
 const summaryCards = computed<DashboardSummaryCard[]>(() => {
@@ -90,6 +93,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: ClipboardList,
         iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
         accentBorder: 'hover:border-blue-300',
+        to: '/ppmp',
       },
       {
         title: 'Awaiting Procurement Review',
@@ -100,6 +104,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: Clock3,
         iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
         accentBorder: 'hover:border-amber-300',
+        to: '/procurement-review',
       },
       {
         title: 'Returned for Revision',
@@ -110,6 +115,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: AlertCircle,
         iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
         accentBorder: 'hover:border-rose-300',
+        to: '/ppmp',
       },
       {
         title: 'Reviewed / Consolidated',
@@ -119,6 +125,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: CheckCircle2,
         iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
         accentBorder: 'hover:border-emerald-300',
+        to: '/app',
       },
     ]
   }
@@ -143,6 +150,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: ClipboardList,
         iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
         accentBorder: 'hover:border-blue-300',
+        to: '/ppmp',
       },
       {
         title: 'Awaiting Your Approval',
@@ -153,6 +161,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: Clock3,
         iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
         accentBorder: 'hover:border-amber-300',
+        to: '/unit-head/ppmp-approvals',
       },
       {
         title: 'Returned by Unit Head',
@@ -162,6 +171,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: AlertCircle,
         iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
         accentBorder: 'hover:border-rose-300',
+        to: '/ppmp',
       },
       {
         title: 'Approved & Endorsed',
@@ -171,6 +181,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: CheckCircle2,
         iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
         accentBorder: 'hover:border-emerald-300',
+        to: '/ppmp',
       },
     ]
   }
@@ -188,6 +199,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: ClipboardList,
         iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
         accentBorder: 'hover:border-blue-300',
+        to: '/ppmp',
       },
       {
         title: 'Awaiting PBDC Reconciliation',
@@ -198,6 +210,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: Clock3,
         iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
         accentBorder: 'hover:border-amber-300',
+        to: '/planning-lifecycle',
       },
       {
         title: 'Returned by PBDC',
@@ -207,6 +220,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: AlertCircle,
         iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
         accentBorder: 'hover:border-rose-300',
+        to: '/planning-lifecycle',
       },
       {
         title: 'PBDC Approved / In APP',
@@ -216,6 +230,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: CheckCircle2,
         iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
         accentBorder: 'hover:border-emerald-300',
+        to: '/ppmp',
       },
     ]
   }
@@ -223,7 +238,26 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
   if (isExecutiveOversight.value) {
     const pbdcApproved = countStatuses(byStatus, ['Approved by PBDC'])
     const inApp = countStatuses(byStatus, ['Included in APP'])
+    const pendingAppSignOff = appApprovals.pendingAppCount
+    const appActionSubtitle = authStore.hasRole('Chief Administrative Officer')
+      ? 'Prepared APPs awaiting your CAO recommendation'
+      : authStore.hasRole('Bids and Awards Committee Secretariat')
+        ? 'Draft APPs awaiting BAC Secretariat preparation'
+        : authStore.hasAnyRole(['Bids and Awards Committee Chairperson', 'BAC'])
+          ? 'CAO-recommended APPs awaiting BAC Chair endorsement'
+          : 'Recommended APPs awaiting HoPE / MCC final approval'
     return [
+      {
+        title: 'Awaiting Your APP Sign-off',
+        value: pendingAppSignOff,
+        subtitle: appActionSubtitle,
+        badge: pendingAppSignOff > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+        icon: Clock3,
+        iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
+        accentBorder: 'hover:border-amber-300',
+        to: '/app',
+      },
       {
         title: 'Total PPMPs',
         value: total,
@@ -232,6 +266,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: ClipboardList,
         iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
         accentBorder: 'hover:border-blue-300',
+        to: '/ppmp',
       },
       {
         title: 'PBDC Approved',
@@ -241,6 +276,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: CheckCircle2,
         iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
         accentBorder: 'hover:border-emerald-300',
+        to: '/app',
       },
       {
         title: 'Included in APP',
@@ -250,6 +286,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: Layers,
         iconBg: 'bg-teal-50 text-teal-700 ring-teal-600/10',
         accentBorder: 'hover:border-teal-300',
+        to: '/app',
       },
     ]
   }
@@ -273,6 +310,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
       icon: ClipboardList,
       iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
       accentBorder: 'hover:border-blue-300',
+      to: '/ppmp',
     },
     {
       title: 'Drafts',
@@ -282,6 +320,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
       icon: FileEdit,
       iconBg: 'bg-slate-100 text-slate-600 ring-slate-600/10',
       accentBorder: 'hover:border-slate-300',
+      to: '/ppmp',
     },
     ...(returnedForUnit > 0
       ? [
@@ -294,6 +333,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
             icon: AlertCircle,
             iconBg: 'bg-rose-50 text-rose-600 ring-rose-600/10',
             accentBorder: 'hover:border-rose-300',
+            to: '/ppmp',
           },
         ]
       : [
@@ -305,6 +345,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
             icon: Clock3,
             iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
             accentBorder: 'hover:border-amber-300',
+            to: '/ppmp',
           },
         ]),
     {
@@ -315,6 +356,7 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
       icon: CheckCircle2,
       iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
       accentBorder: 'hover:border-emerald-300',
+      to: '/ppmp',
     },
   ]
 
@@ -404,6 +446,7 @@ async function loadDashboardData(isManualRefresh = false): Promise<void> {
     const [summaryData, recentPage] = await Promise.all([
       ppmpApiService.getSummary(),
       ppmpApiService.getPaged({ page: 1, pageSize: 5 }),
+      appApprovals.refresh(),
     ])
 
     summary.value = {
@@ -517,11 +560,12 @@ onMounted(() => loadDashboardData(false))
           summaryCards.length === 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-4',
         ]"
       >
-        <div
+        <RouterLink
           v-for="card in summaryCards"
           :key="card.title"
+          :to="card.to"
           :class="[
-            'group relative flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md',
+            'group relative flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-600',
             card.accentBorder,
           ]"
         >
@@ -560,10 +604,11 @@ onMounted(() => loadDashboardData(false))
             </div>
           </div>
 
-          <p class="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            {{ card.subtitle }}
+          <p class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <span>{{ card.subtitle }}</span>
+            <ArrowUpRight :size="14" aria-hidden="true" class="shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand-700" />
           </p>
-        </div>
+        </RouterLink>
       </div>
     </section>
 

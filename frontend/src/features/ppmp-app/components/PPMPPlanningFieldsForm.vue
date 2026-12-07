@@ -8,10 +8,13 @@ const props = withDefaults(
     disabled?: boolean
     /** Set to true for Admin / Procurement Staff configuration or review views */
     allowOverride?: boolean
+    /** Hide supporting documents when rendered with a dedicated selector */
+    hideSupportingDocuments?: boolean
   }>(),
   {
     disabled: false,
     allowOverride: false,
+    hideSupportingDocuments: false,
   },
 )
 
@@ -151,7 +154,7 @@ function updateField<K extends keyof PPMPPlanningFields>(
         />
       </div>
 
-      <div>
+      <div v-if="!hideSupportingDocuments">
         <label class="mb-2 block text-sm font-semibold text-slate-700">
           Attached Supporting Documents
         </label>
