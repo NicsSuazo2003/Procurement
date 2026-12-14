@@ -4,6 +4,7 @@ import type {
   APPDetail,
   APPListRecord,
   GenerateAPPResult,
+  RecordAPPPostingRequest,
   UpdateAPPItemRequest,
 } from '../models/app.types'
 
@@ -92,6 +93,13 @@ export const appApiService = {
       `/APPs/distributions/${distributionId}/acknowledge`,
       { method: 'PATCH' },
     )
+  },
+
+  recordPosting(id: number, request: RecordAPPPostingRequest): Promise<APPDetail> {
+    return apiRequest<APPDetail>(`/APPs/${id}/posting`, {
+      method: 'PATCH',
+      body: JSON.stringify(request),
+    })
   },
 
   exportExcel(

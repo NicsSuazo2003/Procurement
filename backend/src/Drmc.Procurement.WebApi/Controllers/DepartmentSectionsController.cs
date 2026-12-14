@@ -3,11 +3,13 @@ using Drmc.Procurement.Application.Features.DepartmentSections.Commands;
 using Drmc.Procurement.Application.Features.DepartmentSections.DTO;
 using Drmc.Procurement.Application.Features.DepartmentSections.Queries;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Drmc.Procurement.WebApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class DepartmentSectionsController(IDispatcher dispatcher) : ControllerBase
 {
@@ -62,6 +64,7 @@ public class DepartmentSectionsController(IDispatcher dispatcher) : ControllerBa
     }
 
     [HttpPost]
+    [Authorize(Roles = "System Administrator")]
     public async Task<ActionResult<DepartmentSectionDto>> Create([FromBody] CreateDepartmentSectionRequest request)
     {
         try
@@ -80,6 +83,7 @@ public class DepartmentSectionsController(IDispatcher dispatcher) : ControllerBa
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "System Administrator")]
     public async Task<ActionResult<DepartmentSectionDto>> Update(int id, [FromBody] CreateDepartmentSectionRequest request)
     {
         try
@@ -99,6 +103,7 @@ public class DepartmentSectionsController(IDispatcher dispatcher) : ControllerBa
     }
 
     [HttpPatch("{id:int}/active-status")]
+    [Authorize(Roles = "System Administrator")]
     public async Task<IActionResult> SetActiveStatus(int id, [FromBody] bool isActive)
     {
         var updated = await dispatcher.Send(new SetDepartmentSectionActiveStatusCommand(id, isActive), HttpContext.RequestAborted);

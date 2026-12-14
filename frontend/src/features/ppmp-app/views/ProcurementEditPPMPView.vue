@@ -14,10 +14,14 @@ import {
   Check,
   Package,
   X,
+  Layers,
 } from '@lucide/vue'
 
 import { apiRequest } from '@/services/api'
 import { ppmpApiService } from '../services/ppmpApiService'
+import { usePlanningOptions } from '../composables/usePlanningOptions'
+import PPMPConfirmModal from '../components/PPMPConfirmModal.vue'
+import PPMPPlanningFieldsForm from '../components/PPMPPlanningFieldsForm.vue'
 import PPMPProjectTypeField from '../components/PPMPProjectTypeField.vue'
 import {
   getPPMPTemplateDefaults,
@@ -71,43 +75,103 @@ const modalErrorMessage = ref('')
 // Save confirmation modal state
 const showSaveConfirmModal = ref(false)
 
+// Bulk update by category modal state (Procurement review)
+const showBulkCategoryModal = ref(false)
+const showBulkCategoryConfirm = ref(false)
+const bulkTargetCategoryId = ref<number | 'ALL'>('ALL')
+const bulkCategoryFields = ref({
+  recommendedModeOfProcurement: 'Public Bidding',
+  startOfProcurementActivity: '',
+  endOfProcurementActivity: '',
+  expectedDeliveryImplementationPeriod: '',
+  sourceOfFunds: 'GAA',
+  attachedSupportingDocuments: '',
+})
+
+const presentCategoriesInPPMP = computed(() => {
+  const map = new Map<number, { categoryId: number; categoryName: string; count: number }>()
+  for (const item of items.value) {
+    const existing = map.get(item.categoryId)
+    if (existing) {
+      existing.count += 1
+    } else {
+      map.set(item.categoryId, {
+        categoryId: item.categoryId,
+        categoryName: item.categoryName,
+        count: 1,
+      })
+    }
+  }
+  return Array.from(map.values())
+})
+
+const bulkAffectedCount = computed(() =>
+  bulkTargetCategoryId.value === 'ALL'
+    ? items.value.length
+    : items.value.filter((i) => i.categoryId === bulkTargetCategoryId.value).length,
+)
+
+function openBulkCategoryModal(): void {
+  const firstCat = presentCategoriesInPPMP.value[0]
+  bulkTargetCategoryId.value = firstCat ? firstCat.categoryId : 'ALL'
+  syncBulkFieldsFromCategory(bulkTargetCategoryId.value)
+  showBulkCategoryModal.value = true
+}
+
+function syncBulkFieldsFromCategory(catId: number | 'ALL'): void {
+  const assigned =
+    catId === 'ALL'
+      ? planningYearCategories.value[0]
+      : planningYearCategories.value.find((c) => c.categoryId === catId)
+  const catName =
+    assigned?.categoryName ??
+    presentCategoriesInPPMP.value.find((c) => c.categoryId === catId)?.categoryName ??
+    ''
+  bulkCategoryFields.value = getPPMPTemplateDefaults(catName, undefined, assigned)
+}
+
+function applyBulkCategoryUpdate(): void {
+  showBulkCategoryConfirm.value = false
+  showBulkCategoryModal.value = false
+
+  let updated = 0
+  items.value = items.value.map((item) => {
+    if (
+      bulkTargetCategoryId.value !== 'ALL' &&
+      item.categoryId !== bulkTargetCategoryId.value
+    ) {
+      return item
+    }
+    updated += 1
+    return {
+      ...item,
+      recommendedModeOfProcurement:
+        bulkCategoryFields.value.recommendedModeOfProcurement.trim() ||
+        item.recommendedModeOfProcurement,
+      startOfProcurementActivity:
+        bulkCategoryFields.value.startOfProcurementActivity ||
+        item.startOfProcurementActivity,
+      endOfProcurementActivity:
+        bulkCategoryFields.value.endOfProcurementActivity ||
+        item.endOfProcurementActivity,
+      expectedDeliveryImplementationPeriod:
+        bulkCategoryFields.value.expectedDeliveryImplementationPeriod.trim() ||
+        item.expectedDeliveryImplementationPeriod,
+      sourceOfFunds:
+        bulkCategoryFields.value.sourceOfFunds.trim() || item.sourceOfFunds,
+    }
+  })
+
+  successMessage.value = `Updated Mode, Source of Funds, and Schedule on ${updated} item(s). Click Save Changes when done.`
+}
+
 const errorMessage = ref('')
 const successMessage = ref('')
 
 const isLoading = ref(true)
 const isSaving = ref(false)
 
-const procurementModes = [
-  'Competitive Bidding',
-  'Limited Source Bidding',
-  'Direct Contracting',
-  'Repeat Order',
-  'Shopping (Sec. 52.1.a)',
-  'Shopping (Sec. 52.1.b)',
-  'NP - Two Failed Biddings (Sec. 53.1)',
-  'NP - Emergency Cases (Sec. 53.2)',
-  'NP - Take-Over of Contracts (Sec. 53.3)',
-  'NP - Adjacent or Contiguous (Sec. 53.4)',
-  'NP - Agency-to-Agency (Sec. 53.5)',
-  'NP - Scientific, Scholarly or Artistic Work (Sec. 53.6)',
-  'NP - Highly Technical Consultants (Sec. 53.7)',
-  'NP - Defense Cooperation Agreement (Sec. 53.8)',
-  'NP - Small Value Procurement (Sec. 53.9)',
-  'NP - Lease of Real Property and Venue (Sec. 53.10)',
-  'NP - NGO Participation (Sec. 53.11)',
-  'NP - Community Participation (Sec. 53.12)',
-  "NP - UN Agencies, Int'l Organizations (Sec. 53.13)",
-  'Direct Retail Purchase of POL and Airline Tickets (Sec. 53.14)',
-]
-
-const fundSources = [
-  'GAA',
-  'Hospital Income / Retained Earnings',
-  'Trust Fund',
-  'Special Purpose Fund',
-  'SAA / Sub-Allotment',
-  'Others',
-]
+const { procurementModes, fundSources } = usePlanningOptions()
 
 const totalEstimatedBudget = computed(() =>
   items.value.reduce((total, item) => {
@@ -270,7 +334,10 @@ async function loadPPMP() {
     ppmp.value = record
 
     items.value = record.items.map((item, index) => {
-      const defaults = getPPMPTemplateDefaults(item.categoryName)
+      const assignedCategory = planningYearCategories.value.find(
+        (category) => category.categoryId === item.categoryId,
+      )
+      const defaults = getPPMPTemplateDefaults(item.categoryName, undefined, assignedCategory)
       const generalDescription =
         item.generalDescriptionAndObjective?.trim() ||
         item.itemDescription ||
@@ -379,7 +446,11 @@ function openAddCatalogItemModal(selectedItem: ItemDto) {
     return
   }
 
-  const defaults = getPPMPTemplateDefaults(assignedCategory.categoryName)
+  const defaults = getPPMPTemplateDefaults(
+    assignedCategory.categoryName,
+    undefined,
+    assignedCategory,
+  )
 
   showCatalogModal.value = false
   isNewModalItem.value = true
@@ -888,6 +959,17 @@ function cancelEditing() {
             <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 tabular-nums">
               {{ itemCount }} item line(s) · {{ totalQuantityAllItems }} total unit(s)
             </span>
+
+            <button
+              v-if="!isEndUserRevision && items.length > 0"
+              type="button"
+              :disabled="!canEdit"
+              class="drmc-btn-secondary px-3.5 py-2 text-xs"
+              @click="openBulkCategoryModal"
+            >
+              <Layers :size="15" />
+              Bulk Update by Category
+            </button>
 
             <button
               type="button"
@@ -1695,5 +1777,83 @@ function cancelEditing() {
         </div>
       </div>
     </div>
+
+    <!-- BULK UPDATE BY CATEGORY MODAL -->
+    <div
+      v-if="showBulkCategoryModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+      @click.self="showBulkCategoryModal = false"
+    >
+      <div class="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <div class="mb-4 flex items-center justify-between">
+          <div>
+            <h3 class="text-lg font-bold text-slate-900">Bulk Update by Category</h3>
+            <p class="text-xs text-slate-500">
+              Apply Mode of Procurement, Source of Funds, and Schedule across all items in a category.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            @click="showBulkCategoryModal = false"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="mb-4">
+          <label class="mb-1.5 block text-xs font-semibold text-slate-700">
+            Target Category
+          </label>
+          <select
+            v-model="bulkTargetCategoryId"
+            class="drmc-input bg-white text-sm"
+            @change="syncBulkFieldsFromCategory(bulkTargetCategoryId)"
+          >
+            <option value="ALL">All Categories in this PPMP ({{ items.length }} items)</option>
+            <option
+              v-for="cat in presentCategoriesInPPMP"
+              :key="cat.categoryId"
+              :value="cat.categoryId"
+            >
+              {{ cat.categoryName }} ({{ cat.count }} item{{ cat.count === 1 ? '' : 's' }})
+            </option>
+          </select>
+        </div>
+
+        <PPMPPlanningFieldsForm
+          v-model="bulkCategoryFields"
+          :allow-override="true"
+          hide-supporting-documents
+        />
+
+        <div class="mt-5 flex justify-end gap-2.5">
+          <button
+            type="button"
+            class="drmc-btn-secondary px-4 py-2 text-xs sm:text-sm"
+            @click="showBulkCategoryModal = false"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="drmc-btn-primary px-5 py-2 text-xs sm:text-sm"
+            :disabled="bulkAffectedCount === 0"
+            @click="showBulkCategoryConfirm = true"
+          >
+            Apply to {{ bulkAffectedCount }} Item(s)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <PPMPConfirmModal
+      :open="showBulkCategoryConfirm"
+      title="Confirm Bulk Update"
+      :description="`Apply these planning details to ${bulkAffectedCount} item(s) in this PPMP?`"
+      confirm-label="Confirm & Apply"
+      @cancel="showBulkCategoryConfirm = false"
+      @confirm="applyBulkCategoryUpdate"
+    />
   </Teleport>
 </template>

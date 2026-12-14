@@ -28,6 +28,7 @@ public class APPConfiguration : IEntityTypeConfiguration<APP>
             .HasDefaultValue("Indicative")
             .IsRequired();
         builder.Property(a => a.RevisedReason).HasMaxLength(2000);
+        builder.Property(a => a.PostingReference).HasMaxLength(300);
 
         builder.Property(a => a.RevisionNo)
             .IsRequired();

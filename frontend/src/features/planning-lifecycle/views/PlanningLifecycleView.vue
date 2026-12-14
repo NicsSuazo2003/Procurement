@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import PPMPConfirmModal from '@/features/ppmp-app/components/PPMPConfirmModal.vue'
 import { ppmpApiService, type PBDCReconciliationRequest } from '@/features/ppmp-app/services/ppmpApiService'
 import type { PPMPDetailApi, PPMPListApi } from '@/features/ppmp-app/models/ppmp-api.types'
 import { formatPHP, getPPMPStatusStyle } from '@/shared/utilities/ppmpUiHelpers'
@@ -93,7 +94,38 @@ async function selectPPMP(id: number): Promise<void> {
   }
 }
 
-async function reconcile(): Promise<void> {
+const pendingConfirm = ref<{
+  title: string
+  description: string
+  confirmLabel: string
+  details?: string[]
+  run: () => Promise<void>
+} | null>(null)
+
+function requestReconcile(): void {
+  if (!selectedPPMPId.value || !selectedPPMP.value || isSaving.value) return
+  const statusLabel = reconciliation.value.pbdcStatus
+  pendingConfirm.value = {
+    title:
+      statusLabel === 'Approved'
+        ? 'Approve WFP Reconciliation'
+        : 'Save PBDC / WFP Reconciliation',
+    description:
+      statusLabel === 'Approved'
+        ? `Approve ${selectedPPMP.value.ppmpReference} against WFP so it becomes ready for APP consolidation?`
+        : `Save PBDC reconciliation status (${statusLabel}) for ${selectedPPMP.value.ppmpReference}?`,
+    confirmLabel: statusLabel === 'Approved' ? 'Confirm & Approve' : 'Confirm & Save',
+    details: [
+      `PPMP: ${selectedPPMP.value.ppmpReference}`,
+      `Unit: ${selectedPPMP.value.endUserUnitName || selectedPPMP.value.departmentName}`,
+      `Approved WFP Budget: ${formatPHP(Number(reconciliation.value.approvedWFPBudget || 0))}`,
+      `PBDC Decision: ${statusLabel}`,
+    ],
+    run: executeReconcile,
+  }
+}
+
+async function executeReconcile(): Promise<void> {
   if (!selectedPPMPId.value) return
   isSaving.value = true
   error.value = ''
@@ -111,7 +143,22 @@ async function reconcile(): Promise<void> {
   }
 }
 
-async function quickApproveWFP(ppmp: PPMPListApi): Promise<void> {
+function requestQuickApproveWFP(ppmp: PPMPListApi): void {
+  if (!canReconcile.value || isSaving.value) return
+  pendingConfirm.value = {
+    title: 'Approve WFP Match',
+    description: `Approve ${ppmp.ppmpReference} matching its full estimated budget against WFP and advance it for APP consolidation?`,
+    confirmLabel: 'Confirm & Approve WFP',
+    details: [
+      `PPMP: ${ppmp.ppmpReference}`,
+      `Unit: ${ppmp.endUserUnitName || ppmp.departmentName}`,
+      `Approved WFP Budget: ${formatPHP(ppmp.estimatedBudget)}`,
+    ],
+    run: () => executeQuickApproveWFP(ppmp),
+  }
+}
+
+async function executeQuickApproveWFP(ppmp: PPMPListApi): Promise<void> {
   if (!canReconcile.value || isSaving.value) return
   isSaving.value = true
   error.value = ''
@@ -134,6 +181,13 @@ async function quickApproveWFP(ppmp: PPMPListApi): Promise<void> {
   } finally {
     isSaving.value = false
   }
+}
+
+async function confirmPendingReconciliation(): Promise<void> {
+  if (!pendingConfirm.value) return
+  const action = pendingConfirm.value
+  pendingConfirm.value = null
+  await action.run()
 }
 
 onMounted(async () => {
@@ -263,7 +317,7 @@ onMounted(async () => {
                     type="button"
                     :disabled="isSaving"
                     class="drmc-btn-primary px-2.5 py-1.5 text-xs"
-                    @click="quickApproveWFP(item)"
+                    @click="requestQuickApproveWFP(item)"
                   >
                     Approve WFP Match
                   </button>
@@ -392,7 +446,7 @@ onMounted(async () => {
           type="button"
           class="drmc-btn-primary px-5 py-2.5 text-sm"
           :disabled="!selectedPPMPId || isSaving"
-          @click="reconcile"
+          @click="requestReconcile"
         >
           {{
             isSaving
@@ -404,5 +458,21 @@ onMounted(async () => {
         </button>
       </div>
     </section>
+
+    <PPMPConfirmModal
+      :open="pendingConfirm !== null"
+      :title="pendingConfirm?.title ?? ''"
+      :description="pendingConfirm?.description ?? ''"
+      :confirm-label="isSaving ? 'Saving...' : (pendingConfirm?.confirmLabel ?? 'Confirm')"
+      :busy="isSaving"
+      @cancel="pendingConfirm = null"
+      @confirm="confirmPendingReconciliation"
+    >
+      <template v-if="pendingConfirm?.details?.length" #details>
+        <div class="space-y-1">
+          <p v-for="line in pendingConfirm.details" :key="line">{{ line }}</p>
+        </div>
+      </template>
+    </PPMPConfirmModal>
   </main>
 </template>

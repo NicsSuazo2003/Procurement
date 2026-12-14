@@ -90,6 +90,9 @@ export interface APPDetail {
   totalCapitalOutlay?: number
   createdAt: string
   approvedAt: string | null
+  gppbSubmittedAt: string | null
+  transparencyPostedAt: string | null
+  postingReference: string | null
   preparedByUserId: number | null
   preparedByName: string | null
   preparedByPosition: string | null
@@ -128,6 +131,12 @@ export interface GenerateAPPResult {
   categoryCount: number
   itemCount: number
   totalEstimatedBudget: number
+}
+
+export interface RecordAPPPostingRequest {
+  gppbSubmittedAt: string | null
+  transparencyPostedAt: string | null
+  postingReference: string | null
 }
 
 export interface UpdateAPPItemRequest {

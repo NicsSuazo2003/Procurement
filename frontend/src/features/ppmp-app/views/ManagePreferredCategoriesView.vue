@@ -9,6 +9,7 @@ import type {
 
 import { masterDataApiService } from '../services/masterDataApiService'
 import { userCategoryPreferenceApiService } from '../services/userCategoryPreferenceApiService'
+import PPMPConfirmModal from '../components/PPMPConfirmModal.vue'
 
 const planningYears = ref<PlanningYearDto[]>([])
 const categories = ref<PlanningYearCategoryDto[]>([])
@@ -20,6 +21,7 @@ const savedCategoryIds = ref<number[]>([])
 const isLoadingYears = ref(false)
 const isLoadingCategories = ref(false)
 const isSaving = ref(false)
+const showSaveConfirm = ref(false)
 
 const pageError = ref('')
 const successMessage = ref('')
@@ -349,12 +351,27 @@ onMounted(loadPlanningYears)
             !hasChanges
           "
           class="drmc-btn-primary"
-          @click="savePreferences"
+          @click="showSaveConfirm = true"
         >
           <Save class="h-4 w-4" />
           {{ isSaving ? 'Saving...' : 'Save Preferences' }}
         </button>
       </div>
     </div>
+
+    <PPMPConfirmModal
+      :open="showSaveConfirm"
+      title="Save Preferred Categories"
+      :description="`Save ${selectedCount} selected categor${selectedCount === 1 ? 'y' : 'ies'} as your visible categories for this planning year?`"
+      :confirm-label="isSaving ? 'Saving...' : 'Confirm & Save'"
+      :busy="isSaving"
+      @cancel="showSaveConfirm = false"
+      @confirm="
+        () => {
+          showSaveConfirm = false
+          savePreferences()
+        }
+      "
+    />
   </div>
 </template>

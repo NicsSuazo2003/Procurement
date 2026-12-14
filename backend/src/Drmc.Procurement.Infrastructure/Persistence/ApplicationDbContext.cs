@@ -34,6 +34,7 @@ public class ApplicationDbContext : DbContext
 
     // Planning
     public DbSet<PlanningYear> PlanningYears => Set<PlanningYear>();
+    public DbSet<PlanningOption> PlanningOptions => Set<PlanningOption>();
     public DbSet<PlanningYearCategory> PlanningYearCategories
         => Set<PlanningYearCategory>();
 

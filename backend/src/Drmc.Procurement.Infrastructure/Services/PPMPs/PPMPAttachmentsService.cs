@@ -176,6 +176,21 @@ public sealed class PPMPAttachmentsService(ApplicationDbContext context) : IPPMP
                 "Unsupported file type. Allowed formats: PDF, DOC, DOCX, XLS, XLSX, PNG, JPG.");
         }
 
+        var header = new byte[8];
+        var headerLen = 0;
+        while (headerLen < header.Length)
+        {
+            var bytesRead = await fileStream.ReadAsync(header.AsMemory(headerLen, header.Length - headerLen), cancellationToken);
+            if (bytesRead == 0) break;
+            headerLen += bytesRead;
+        }
+
+        if (!HasValidMagicBytes(ext, header.AsSpan(0, headerLen)))
+        {
+            throw new InvalidOperationException(
+                "The uploaded file contents do not match its file extension. Please upload a valid PDF, Word, Excel, or Image file.");
+        }
+
         if (ppmpItemId.HasValue)
         {
             var itemExists = await context.PPMPItems
@@ -198,6 +213,10 @@ public sealed class PPMPAttachmentsService(ApplicationDbContext context) : IPPMP
 
         await using (var destination = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
+            if (headerLen > 0)
+            {
+                await destination.WriteAsync(header.AsMemory(0, headerLen), cancellationToken);
+            }
             await fileStream.CopyToAsync(destination, cancellationToken);
         }
 
@@ -359,4 +378,65 @@ public sealed class PPMPAttachmentsService(ApplicationDbContext context) : IPPMP
         ApprovedAt = s.ApprovedAt,
         UpdatedAt = s.UpdatedAt
     };
+
+    private static bool HasValidMagicBytes(string extension, ReadOnlySpan<byte> header)
+    {
+        if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 5 &&
+                   header[0] == 0x25 &&
+                   header[1] == 0x50 &&
+                   header[2] == 0x44 &&
+                   header[3] == 0x46 &&
+                   header[4] == 0x2D;
+        }
+
+        if (extension.Equals(".docx", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 4 &&
+                   header[0] == 0x50 &&
+                   header[1] == 0x4B &&
+                   header[2] == 0x03 &&
+                   header[3] == 0x04;
+        }
+
+        if (extension.Equals(".doc", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".xls", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 8 &&
+                   header[0] == 0xD0 &&
+                   header[1] == 0xCF &&
+                   header[2] == 0x11 &&
+                   header[3] == 0xE0 &&
+                   header[4] == 0xA1 &&
+                   header[5] == 0xB1 &&
+                   header[6] == 0x1A &&
+                   header[7] == 0xE1;
+        }
+
+        if (extension.Equals(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 8 &&
+                   header[0] == 0x89 &&
+                   header[1] == 0x50 &&
+                   header[2] == 0x4E &&
+                   header[3] == 0x47 &&
+                   header[4] == 0x0D &&
+                   header[5] == 0x0A &&
+                   header[6] == 0x1A &&
+                   header[7] == 0x0A;
+        }
+
+        if (extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 3 &&
+                   header[0] == 0xFF &&
+                   header[1] == 0xD8 &&
+                   header[2] == 0xFF;
+        }
+
+        return false;
+    }
 }

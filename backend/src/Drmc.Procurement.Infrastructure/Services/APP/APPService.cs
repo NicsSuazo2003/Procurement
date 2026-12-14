@@ -742,6 +742,68 @@ public class APPService : IAPPService
                 "The APP approval was saved, but its details could not be retrieved.");
     }
 
+    public async Task<APPDetailDto> RecordPostingAsync(
+        int appId,
+        int recordedBy,
+        RecordAPPPostingRequest request)
+    {
+        var app = await _context.APPs
+            .FirstOrDefaultAsync(x => x.APPId == appId)
+            ?? throw new KeyNotFoundException($"APP {appId} was not found.");
+
+        if (app.Status != APPStatuses.Approved)
+        {
+            throw new InvalidOperationException(
+                "GPPB submission and Transparency / PhilGEPS posting can only be recorded after the APP is Approved.");
+        }
+
+        var normalizedReference = string.IsNullOrWhiteSpace(request.PostingReference)
+            ? null
+            : request.PostingReference.Trim();
+
+        if (!request.GppbSubmittedAt.HasValue &&
+            !request.TransparencyPostedAt.HasValue &&
+            normalizedReference is null)
+        {
+            throw new InvalidOperationException(
+                "Provide at least a GPPB submission date, Transparency / PhilGEPS posting date, or posting reference.");
+        }
+
+        if (normalizedReference is { Length: > 300 })
+        {
+            throw new InvalidOperationException(
+                "Posting reference must not exceed 300 characters.");
+        }
+
+        app.GppbSubmittedAt = request.GppbSubmittedAt;
+        app.TransparencyPostedAt = request.TransparencyPostedAt;
+        app.PostingReference = normalizedReference;
+
+        var parts = new List<string>();
+        if (request.GppbSubmittedAt.HasValue)
+            parts.Add($"GPPB submitted: {request.GppbSubmittedAt.Value:yyyy-MM-dd}");
+        if (request.TransparencyPostedAt.HasValue)
+            parts.Add($"Transparency/PhilGEPS posted: {request.TransparencyPostedAt.Value:yyyy-MM-dd}");
+        if (normalizedReference is not null)
+            parts.Add($"Ref: {normalizedReference}");
+
+        _context.APPApprovals.Add(new APPApproval
+        {
+            APPId = app.APPId,
+            ApprovalStage = "GPPB / Transparency Posting",
+            Action = "Recorded",
+            Remarks = string.Join(" | ", parts),
+            ApprovedBy = recordedBy,
+            ActedAt = DateTime.UtcNow
+        });
+
+        await _context.SaveChangesAsync();
+
+        return await GetByIdAsync(appId)
+            ?? throw new InvalidOperationException(
+                "The APP posting record was saved, but its details could not be retrieved.");
+    }
+
     private static APPItem CreateAPPItemFromPPMPItem(
         Drmc.Procurement.Domain.Entities.Procurement.PPMPItem ppmpItem,
         string endUser)
@@ -839,6 +901,9 @@ public class APPService : IAPPService
                 .Sum(i => i.CapitalOutlay ?? 0m),
             CreatedAt = app.CreatedAt,
             ApprovedAt = app.ApprovedAt,
+            GppbSubmittedAt = app.GppbSubmittedAt,
+            TransparencyPostedAt = app.TransparencyPostedAt,
+            PostingReference = app.PostingReference,
             PreparedByUserId = app.PreparedByUserId,
             PreparedByName = app.PreparedByUser?.FullName,
             PreparedByPosition = app.PreparedByUser?.Position,

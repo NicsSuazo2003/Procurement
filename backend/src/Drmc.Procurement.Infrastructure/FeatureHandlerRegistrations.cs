@@ -70,6 +70,7 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<GetPlanningYearCategoriesByPlanningYearQuery, List<PlanningYearCategoryDto>>, GetPlanningYearCategoriesByPlanningYearHandler>();
         services.AddScoped<IRequestHandler<GetPlanningYearCategoryByIdQuery, PlanningYearCategoryDto?>, GetPlanningYearCategoryByIdHandler>();
         services.AddScoped<IRequestHandler<AssignPlanningYearCategoryCommand, PlanningYearCategoryDto>, AssignPlanningYearCategoryHandler>();
+        services.AddScoped<IRequestHandler<UpdatePlanningYearCategoryDefaultsCommand, PlanningYearCategoryDto?>, UpdatePlanningYearCategoryDefaultsHandler>();
         services.AddScoped<IRequestHandler<SetPlanningYearCategoryActiveStatusCommand, bool>, SetPlanningYearCategoryActiveStatusHandler>();
 
         services.AddScoped<IRequestHandler<GetAllPlanningYearItemsQuery, List<PlanningYearItemDto>>, GetAllPlanningYearItemsHandler>();
@@ -123,6 +124,7 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<ReviseAPPCommand, APPDetailDto>, ReviseAPPHandler>();
         services.AddScoped<IRequestHandler<DistributeAPPCommand, APPDetailDto>, DistributeAPPHandler>();
         services.AddScoped<IRequestHandler<AcknowledgeAPPDistributionCommand, APPDetailDto>, AcknowledgeAPPDistributionHandler>();
+        services.AddScoped<IRequestHandler<RecordAPPPostingCommand, APPDetailDto>, RecordAPPPostingHandler>();
         services.AddScoped<IRequestHandler<UpdateAPPItemCommand, APPDetailDto>, UpdateAPPItemHandler>();
         services.AddScoped<IRequestHandler<AuthenticateUserQuery, UserDto?>, AuthenticateUserHandler>();
 

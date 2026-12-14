@@ -36,6 +36,9 @@ public class APPDetailDto
     public decimal TotalCapitalOutlay { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ApprovedAt { get; set; }
+    public DateTime? GppbSubmittedAt { get; set; }
+    public DateTime? TransparencyPostedAt { get; set; }
+    public string? PostingReference { get; set; }
     public int RevisionNo { get; set; }
     public int? PreparedByUserId { get; set; }
     public string? PreparedByName { get; set; }
@@ -87,6 +90,13 @@ public class APPDistributionRequest
 {
     public string RecipientUnit { get; set; } = string.Empty;
     public string? Remarks { get; set; }
+}
+
+public class RecordAPPPostingRequest
+{
+    public DateTime? GppbSubmittedAt { get; set; }
+    public DateTime? TransparencyPostedAt { get; set; }
+    public string? PostingReference { get; set; }
 }
 
 public class APPCategoryDto

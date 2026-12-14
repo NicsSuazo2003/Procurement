@@ -25,6 +25,9 @@ public class APP
     public DateTime? RecommendedAt { get; set; }
     public int? ApprovedByUserId { get; set; }
     public DateTime? ApprovedAt { get; set; }
+    public DateTime? GppbSubmittedAt { get; set; }
+    public DateTime? TransparencyPostedAt { get; set; }
+    public string? PostingReference { get; set; }
 
     public PlanningYear PlanningYear { get; set; } = null!;
     public User Creator { get; set; } = null!;

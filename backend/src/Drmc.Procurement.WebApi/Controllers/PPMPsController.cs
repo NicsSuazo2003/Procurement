@@ -332,9 +332,13 @@ public class PPMPsController(
             sectionId,
             HttpContext.RequestAborted);
 
-        return result is null
-            ? NotFound(new { message = "Supporting document was not found." })
-            : File(result.Content, result.ContentType, result.FileName);
+        if (result is null)
+        {
+            return NotFound(new { message = "Supporting document was not found." });
+        }
+
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(result.Content, result.ContentType, result.FileName);
     }
 
     [HttpDelete("{id:int}/documents/{documentId:int}")]

@@ -2,11 +2,13 @@ using Drmc.Procurement.Application.Common.Messaging;
 using Drmc.Procurement.Application.Features.Departments.Commands;
 using Drmc.Procurement.Application.Features.Departments.DTO;
 using Drmc.Procurement.Application.Features.Departments.Queries;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Drmc.Procurement.WebApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class DepartmentsController(IDispatcher dispatcher) : ControllerBase
 {
@@ -26,6 +28,7 @@ public class DepartmentsController(IDispatcher dispatcher) : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "System Administrator")]
     public async Task<ActionResult<DepartmentDto>> Create([FromBody] CreateDepartmentRequest request)
     {
         try
@@ -40,6 +43,7 @@ public class DepartmentsController(IDispatcher dispatcher) : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "System Administrator")]
     public async Task<ActionResult<DepartmentDto>> Update(int id, [FromBody] CreateDepartmentRequest request)
     {
         try
@@ -55,6 +59,7 @@ public class DepartmentsController(IDispatcher dispatcher) : ControllerBase
     }
 
     [HttpPatch("{id:int}/active-status")]
+    [Authorize(Roles = "System Administrator")]
     public async Task<IActionResult> SetActiveStatus(int id, [FromBody] bool isActive)
     {
         var updated = await dispatcher.Send(new SetDepartmentActiveStatusCommand(id, isActive), HttpContext.RequestAborted);

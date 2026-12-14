@@ -20,6 +20,16 @@
     status: string
     }
 
+    export type PlanningOptionType = 'ProcurementMode' | 'FundSource'
+
+    export interface PlanningOptionDto {
+    planningOptionId: number
+    optionType: PlanningOptionType
+    value: string
+    isActive: boolean
+    sortOrder: number
+    }
+
     export interface PlanningYearCategoryDto {
     planningYearCategoryId: number
     planningYearId: number
@@ -28,6 +38,19 @@
     categoryCode: string
     categoryName: string
     isActive: boolean
+    defaultModeOfProcurement: string | null
+    defaultStartOfProcurementActivity: string | null
+    defaultEndOfProcurementActivity: string | null
+    defaultExpectedDeliveryImplementationPeriod: string | null
+    defaultSourceOfFunds: string | null
+    }
+
+    export interface UpdatePlanningYearCategoryDefaultsRequest {
+    defaultModeOfProcurement: string | null
+    defaultStartOfProcurementActivity: string | null
+    defaultEndOfProcurementActivity: string | null
+    defaultExpectedDeliveryImplementationPeriod: string | null
+    defaultSourceOfFunds: string | null
     }
 
     export interface ItemDto {

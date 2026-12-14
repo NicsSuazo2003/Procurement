@@ -14,6 +14,7 @@ import {
 } from '@lucide/vue'
 
 import { ppmpApiService } from '../services/ppmpApiService'
+import PPMPConfirmModal from '../components/PPMPConfirmModal.vue'
 import type { PPMPListApi } from '../models/ppmp-api.types'
 
 import { useProcurementReviewCountStore } from '@/stores/procurement-review-count'
@@ -160,69 +161,51 @@ function goToPage(next: number): void {
   void loadRecords()
 }
 
-async function startReview(record: PPMPListApi) {
+const pendingReviewAction = ref<{
+  type: 'start' | 'complete'
+  record: PPMPListApi
+} | null>(null)
+
+function startReview(record: PPMPListApi): void {
   if (record.status !== 'Approved by Unit Head' || isProcessing.value) {
     return
   }
-
-  const confirmed = window.confirm(
-    `Start reviewing ${record.ppmpReference} from ${record.endUserUnitName || record.departmentName}?`,
-  )
-
-  if (!confirmed) return
-
-  isProcessing.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-
-  try {
-    await ppmpApiService.startProcurementReview(record.ppmpId)
-
-    successMessage.value =
-      `${record.ppmpReference} is now Under Review.`
-
-    await loadRecords()
-  } catch (error) {
-    console.error('Unable to start PPMP review:', error)
-
-    errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : 'Unable to start the PPMP review. Please try again.'
-  } finally {
-    isProcessing.value = false
-  }
+  pendingReviewAction.value = { type: 'start', record }
 }
 
-async function completeReview(record: PPMPListApi) {
+function completeReview(record: PPMPListApi): void {
   if (record.status !== 'Updated' || isProcessing.value) {
     return
   }
+  pendingReviewAction.value = { type: 'complete', record }
+}
 
-  const confirmed = window.confirm(
-    `Complete the Procurement review for ${record.ppmpReference}?`,
-  )
-
-  if (!confirmed) return
+async function executePendingReviewAction(): Promise<void> {
+  if (!pendingReviewAction.value || isProcessing.value) return
+  const { type, record } = pendingReviewAction.value
+  pendingReviewAction.value = null
 
   isProcessing.value = true
   errorMessage.value = ''
   successMessage.value = ''
 
   try {
-    await ppmpApiService.completeReview(record.ppmpId)
-
-    successMessage.value =
-      `${record.ppmpReference} has been marked as Reviewed.`
-
+    if (type === 'start') {
+      await ppmpApiService.startProcurementReview(record.ppmpId)
+      successMessage.value = `${record.ppmpReference} is now Under Review.`
+    } else {
+      await ppmpApiService.completeReview(record.ppmpId)
+      successMessage.value = `${record.ppmpReference} has been marked as Reviewed.`
+    }
     await loadRecords()
   } catch (error) {
-    console.error('Unable to complete PPMP review:', error)
-
+    console.error('Unable to update PPMP review status:', error)
     errorMessage.value =
       error instanceof Error
         ? error.message
-        : 'Unable to complete the review. Please try again.'
+        : type === 'start'
+          ? 'Unable to start the PPMP review. Please try again.'
+          : 'Unable to complete the review. Please try again.'
   } finally {
     isProcessing.value = false
   }
@@ -557,5 +540,37 @@ async function completeReview(record: PPMPListApi) {
         </div>
       </div>
     </section>
+
+    <PPMPConfirmModal
+      :open="pendingReviewAction !== null"
+      :title="
+        pendingReviewAction?.type === 'start'
+          ? 'Start Procurement Review'
+          : 'Complete Procurement Review'
+      "
+      :description="
+        pendingReviewAction?.type === 'start'
+          ? `Begin reviewing ${pendingReviewAction?.record.ppmpReference} from ${pendingReviewAction?.record.endUserUnitName || pendingReviewAction?.record.departmentName}?`
+          : `Mark ${pendingReviewAction?.record.ppmpReference} as Reviewed so it can proceed to PBDC / WFP reconciliation?`
+      "
+      :confirm-label="
+        isProcessing
+          ? 'Processing...'
+          : pendingReviewAction?.type === 'start'
+            ? 'Yes, Start Review'
+            : 'Yes, Complete Review'
+      "
+      :busy="isProcessing"
+      @cancel="pendingReviewAction = null"
+      @confirm="executePendingReviewAction"
+    >
+      <template v-if="pendingReviewAction" #details>
+        <div class="space-y-1">
+          <p><span class="font-semibold text-slate-900">PPMP:</span> {{ pendingReviewAction.record.ppmpReference }}</p>
+          <p><span class="font-semibold text-slate-900">Unit:</span> {{ pendingReviewAction.record.endUserUnitName || pendingReviewAction.record.departmentName }}</p>
+          <p><span class="font-semibold text-slate-900">Estimated Budget:</span> {{ formatPHP(pendingReviewAction.record.estimatedBudget) }}</p>
+        </div>
+      </template>
+    </PPMPConfirmModal>
   </div>
 </template>

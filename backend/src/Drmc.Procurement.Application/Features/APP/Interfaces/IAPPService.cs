@@ -37,6 +37,11 @@ public interface IAPPService
         int distributionId,
         int acknowledgedBy);
 
+    Task<APPDetailDto> RecordPostingAsync(
+        int appId,
+        int recordedBy,
+        RecordAPPPostingRequest request);
+
     Task<APPDetailDto> UpdateAPPItemAsync(
         int appId,
         int appItemId,

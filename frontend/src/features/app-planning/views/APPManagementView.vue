@@ -69,6 +69,10 @@ const editAppItemForm = ref<UpdateAPPItemRequest | null>(null)
 const revisionReason = ref('')
 const distributionUnit = ref('')
 const distributionRemarks = ref('')
+const gppbSubmittedDate = ref('')
+const transparencyPostedDate = ref('')
+const postingReference = ref('')
+const isRecordingPosting = ref(false)
 const isSubmittingRevision = ref(false)
 const isRecordingDistribution = ref(false)
 const isExporting = ref<'drmc' | 'ngpa' | null>(null)
@@ -87,6 +91,13 @@ const isAPPPreparer = computed(() =>
   authStore.hasAnyRole([
     'Bids and Awards Committee Secretariat',
     'Procurement Staff',
+  ]),
+)
+const canManagePosting = computed(() =>
+  authStore.hasAnyRole([
+    'Bids and Awards Committee Secretariat',
+    'Procurement Staff',
+    'System Administrator',
   ]),
 )
 const isCAORecommender = computed(() =>
@@ -509,6 +520,7 @@ async function loadDetail(): Promise<void> {
     }),
   ])
   app.value = loadedApp
+  syncPostingForm(loadedApp)
   planningYears.value = loadedYears
   planningYearCategories.value = loadedCategories
   pbdcApprovedPPMPCounts.value = {
@@ -797,59 +809,136 @@ async function saveAppItemEdit(): Promise<void> {
   }
 }
 
-async function startAPPRevision(): Promise<void> {
+function startAPPRevision(): void {
   if (!app.value) return
   if (!revisionReason.value.trim()) {
     errorMessage.value = 'A reason is required to start an APP revision.'
     return
   }
-  isSubmittingRevision.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    app.value = await appApiService.revise(app.value.appId, revisionReason.value.trim())
-    revisionReason.value = ''
-    successMessage.value = `${app.value.appReference} moved to Draft (Revision ${app.value.revisionNo}).`
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Unable to start APP revision.'
-  } finally {
-    isSubmittingRevision.value = false
+  const currentApp = app.value
+  const reason = revisionReason.value.trim()
+  pendingConfirmAction.value = {
+    title: 'Start Updated APP Revision',
+    description: `Move ${currentApp.appReference} back to Draft for an Updated APP revision? Reason: "${reason}"`,
+    confirmLabel: 'Confirm & Start Revision',
+    run: async () => {
+      isSubmittingRevision.value = true
+      errorMessage.value = ''
+      successMessage.value = ''
+      try {
+        app.value = await appApiService.revise(currentApp.appId, reason)
+        revisionReason.value = ''
+        successMessage.value = `${app.value.appReference} moved to Draft (Revision ${app.value.revisionNo}).`
+      } catch (error) {
+        errorMessage.value = error instanceof Error ? error.message : 'Unable to start APP revision.'
+      } finally {
+        isSubmittingRevision.value = false
+      }
+    },
   }
 }
 
-async function recordAPPDistribution(): Promise<void> {
+function recordAPPDistribution(): void {
   if (!app.value) return
   if (!distributionUnit.value.trim()) {
     errorMessage.value = 'Recipient unit is required (e.g., MMS, FMO, Accounting, Budget, COA).'
     return
   }
-  isRecordingDistribution.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    app.value = await appApiService.distribute(
-      app.value.appId,
-      distributionUnit.value.trim(),
-      distributionRemarks.value.trim() || null,
-    )
-    distributionUnit.value = ''
-    distributionRemarks.value = ''
-    successMessage.value = 'APP distribution recorded.'
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Unable to record distribution.'
-  } finally {
-    isRecordingDistribution.value = false
+  const currentApp = app.value
+  const unit = distributionUnit.value.trim()
+  const remarks = distributionRemarks.value.trim() || null
+  pendingConfirmAction.value = {
+    title: 'Record APP Distribution',
+    description: `Record distribution of ${currentApp.appReference} to ${unit}?`,
+    confirmLabel: 'Confirm & Record',
+    run: async () => {
+      isRecordingDistribution.value = true
+      errorMessage.value = ''
+      successMessage.value = ''
+      try {
+        app.value = await appApiService.distribute(currentApp.appId, unit, remarks)
+        distributionUnit.value = ''
+        distributionRemarks.value = ''
+        successMessage.value = 'APP distribution recorded.'
+      } catch (error) {
+        errorMessage.value = error instanceof Error ? error.message : 'Unable to record distribution.'
+      } finally {
+        isRecordingDistribution.value = false
+      }
+    },
   }
 }
 
-async function acknowledgeAPPDistribution(distributionId: number): Promise<void> {
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    app.value = await appApiService.acknowledgeDistribution(distributionId)
-    successMessage.value = 'APP distribution acknowledgment recorded.'
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Unable to acknowledge distribution.'
+function acknowledgeAPPDistribution(distributionId: number): void {
+  pendingConfirmAction.value = {
+    title: 'Acknowledge APP Distribution',
+    description: 'Confirm that your office has received a copy of this approved APP?',
+    confirmLabel: 'Yes, Acknowledge Receipt',
+    run: async () => {
+      errorMessage.value = ''
+      successMessage.value = ''
+      try {
+        app.value = await appApiService.acknowledgeDistribution(distributionId)
+        successMessage.value = 'APP distribution acknowledgment recorded.'
+      } catch (error) {
+        errorMessage.value = error instanceof Error ? error.message : 'Unable to acknowledge distribution.'
+      }
+    },
+  }
+}
+
+function syncPostingForm(detail: APPDetail): void {
+  gppbSubmittedDate.value = detail.gppbSubmittedAt
+    ? detail.gppbSubmittedAt.slice(0, 10)
+    : ''
+  transparencyPostedDate.value = detail.transparencyPostedAt
+    ? detail.transparencyPostedAt.slice(0, 10)
+    : ''
+  postingReference.value = detail.postingReference ?? ''
+}
+
+function requestSavePostingRecord(): void {
+  if (!app.value) return
+  const hasAny =
+    Boolean(gppbSubmittedDate.value.trim()) ||
+    Boolean(transparencyPostedDate.value.trim()) ||
+    Boolean(postingReference.value.trim())
+
+  if (!hasAny) {
+    errorMessage.value =
+      'Enter at least a GPPB submission date, Transparency / PhilGEPS posting date, or reference.'
+    return
+  }
+
+  pendingConfirmAction.value = {
+    title: 'Save GPPB & Transparency Posting Record',
+    description: `Save submission and posting details for ${app.value.appReference}? This will be logged in the APP history.`,
+    confirmLabel: 'Confirm & Save',
+    run: async () => {
+      if (!app.value) return
+      isRecordingPosting.value = true
+      errorMessage.value = ''
+      successMessage.value = ''
+      try {
+        const updated = await appApiService.recordPosting(app.value.appId, {
+          gppbSubmittedAt: gppbSubmittedDate.value
+            ? `${gppbSubmittedDate.value}T00:00:00Z`
+            : null,
+          transparencyPostedAt: transparencyPostedDate.value
+            ? `${transparencyPostedDate.value}T00:00:00Z`
+            : null,
+          postingReference: postingReference.value.trim() || null,
+        })
+        app.value = updated
+        syncPostingForm(updated)
+        successMessage.value = 'GPPB submission and Transparency / PhilGEPS posting details saved.'
+      } catch (error) {
+        errorMessage.value =
+          error instanceof Error ? error.message : 'Unable to save APP posting details.'
+      } finally {
+        isRecordingPosting.value = false
+      }
+    },
   }
 }
 
@@ -1468,6 +1557,99 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
               @click="startAPPRevision"
             >
               {{ isSubmittingRevision ? 'Starting...' : 'Start Revision' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="app.status === 'Approved'" class="rounded-xl border border-brand-200/80 bg-brand-50/30 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-brand-800">
+                GPPB Submission &amp; Transparency Seal / PhilGEPS Posting
+              </h3>
+              <p class="mt-0.5 text-xs text-slate-600">
+                Track statutory submission to GPPB and public posting on the agency Transparency Seal / PhilGEPS.
+              </p>
+            </div>
+            <span
+              class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+              :class="
+                app.gppbSubmittedAt || app.transparencyPostedAt || app.postingReference
+                  ? 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-600/20'
+                  : 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20'
+              "
+            >
+              {{
+                app.gppbSubmittedAt || app.transparencyPostedAt || app.postingReference
+                  ? 'Posting Recorded'
+                  : 'Pending Posting'
+              }}
+            </span>
+          </div>
+
+          <div v-if="canManagePosting" class="grid gap-3 md:grid-cols-3">
+            <div>
+              <label class="mb-1 block text-[11px] font-semibold text-slate-700">
+                GPPB Submission Date
+              </label>
+              <input
+                v-model="gppbSubmittedDate"
+                type="date"
+                class="drmc-input bg-white text-xs"
+                :disabled="isRecordingPosting"
+              />
+            </div>
+
+            <div>
+              <label class="mb-1 block text-[11px] font-semibold text-slate-700">
+                Transparency / PhilGEPS Posting Date
+              </label>
+              <input
+                v-model="transparencyPostedDate"
+                type="date"
+                class="drmc-input bg-white text-xs"
+                :disabled="isRecordingPosting"
+              />
+            </div>
+
+            <div>
+              <label class="mb-1 block text-[11px] font-semibold text-slate-700">
+                Posting Reference / Portal Link
+              </label>
+              <input
+                v-model="postingReference"
+                type="text"
+                maxlength="300"
+                placeholder="e.g., GPPB Receipt # or PhilGEPS URL"
+                class="drmc-input bg-white text-xs"
+                :disabled="isRecordingPosting"
+              />
+            </div>
+          </div>
+
+          <div v-else class="grid gap-3 text-xs text-slate-700 md:grid-cols-3">
+            <div>
+              <span class="font-semibold text-slate-900">GPPB Submission:</span>
+              {{ app.gppbSubmittedAt ? formatDatePH(app.gppbSubmittedAt) : 'Not recorded' }}
+            </div>
+            <div>
+              <span class="font-semibold text-slate-900">Transparency / PhilGEPS:</span>
+              {{ app.transparencyPostedAt ? formatDatePH(app.transparencyPostedAt) : 'Not recorded' }}
+            </div>
+            <div>
+              <span class="font-semibold text-slate-900">Reference:</span>
+              {{ app.postingReference || '—' }}
+            </div>
+          </div>
+
+          <div v-if="canManagePosting" class="flex justify-end">
+            <button
+              type="button"
+              :disabled="isRecordingPosting"
+              class="drmc-btn-primary px-3.5 py-1.5 text-xs"
+              @click="requestSavePostingRecord"
+            >
+              {{ isRecordingPosting ? 'Saving...' : 'Save Posting Record' }}
             </button>
           </div>
         </div>

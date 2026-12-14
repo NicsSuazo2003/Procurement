@@ -406,12 +406,6 @@ export function useCreatePPMPViewModel() {
       return
     }
 
-    if ((draft.pendingAttachments?.length ?? 0) === 0 || !draft.attachedSupportingDocuments.trim()) {
-      pageError.value =
-        'Please attach at least one supporting document file (e.g. Purchase Request, Market Scoping Form).'
-      return
-    }
-
     if (!isSectionScopedUser.value && draft.sectionAllocations.length === 0) {
       pageError.value = 'Please select at least one department section for this item.'
       return

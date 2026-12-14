@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { ArrowLeft, Save, Send, AlertCircle, FileText, Printer, Building2, Settings } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 
 import { useCreatePPMPViewModel } from '../viewmodels/useCreatePPMPViewModel'
 import CreatePPMPItemsSection from '../components/CreatePPMPItemsSection.vue'
 import CreatePPMPPrintPreview from '../components/CreatePPMPPrintPreview.vue'
+import PPMPConfirmModal from '../components/PPMPConfirmModal.vue'
 
 const createPPMPViewModel = useCreatePPMPViewModel()
 
@@ -37,8 +39,15 @@ const {
   carriedFromReference,
 } = createPPMPViewModel
 
+const showSaveDraftConfirm = ref(false)
+
 function printPPMP(): void {
   window.print()
+}
+
+async function confirmSaveDraft(): Promise<void> {
+  showSaveDraftConfirm.value = false
+  await savePPMP(false)
 }
 </script>
 
@@ -71,6 +80,31 @@ function printPPMP(): void {
           <span class="h-2 w-2 rounded-full bg-brand-600"></span>
           {{ selectedItems.length }} item(s) budgeted
         </span>
+      </div>
+
+      <!-- 3-STEP QUICK GUIDE FOR FIRST-TIME / NON-TECH USERS -->
+      <div class="mt-4 grid grid-cols-1 gap-2.5 rounded-2xl border border-brand-200/80 bg-brand-50/40 p-3.5 sm:grid-cols-3">
+        <div class="flex items-start gap-2.5">
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">1</span>
+          <p class="text-xs leading-relaxed text-slate-700">
+            <strong class="block text-slate-900">Check Year & Plan Type</strong>
+            Confirm the fiscal year and whether this is an Indicative or Final plan below.
+          </p>
+        </div>
+        <div class="flex items-start gap-2.5">
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">2</span>
+          <p class="text-xs leading-relaxed text-slate-700">
+            <strong class="block text-slate-900">Pick a Category & Add Items</strong>
+            Select standard items from the catalogue, or use <strong>Additional Sheet</strong> for unlisted items.
+          </p>
+        </div>
+        <div class="flex items-start gap-2.5">
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">3</span>
+          <p class="text-xs leading-relaxed text-slate-700">
+            <strong class="block text-slate-900">Save Draft or Submit</strong>
+            Review your total budget at the bottom and submit to your Unit Head.
+          </p>
+        </div>
       </div>
     </div>
 
@@ -293,7 +327,7 @@ function printPPMP(): void {
                 type="button"
                 :disabled="isSaving || selectedItems.length === 0"
                 class="drmc-btn-secondary inline-flex w-full items-center justify-center gap-1.5 sm:w-auto"
-                @click="savePPMP(false)"
+                @click="showSaveDraftConfirm = true"
               >
                 <Save :size="16" />
                 <span>Save as Draft</span>
@@ -313,6 +347,17 @@ function printPPMP(): void {
         </div>
       </template>
     </template>
+
+    <!-- IN-APP SAVE DRAFT CONFIRMATION MODAL -->
+    <PPMPConfirmModal
+      :open="showSaveDraftConfirm"
+      title="Save PPMP as Draft"
+      :description="`Save this PPMP draft with ${selectedItems.length} item(s) totaling ${formatCurrency(estimatedBudget)}? You can continue editing it later before submitting.`"
+      :confirm-label="isSaving ? 'Saving...' : 'Confirm & Save Draft'"
+      :busy="isSaving"
+      @cancel="showSaveDraftConfirm = false"
+      @confirm="confirmSaveDraft"
+    />
 
     <!-- IN-APP SUBMIT CONFIRMATION MODAL -->
     <div

@@ -2,11 +2,13 @@ using Drmc.Procurement.Application.Common.Messaging;
 using Drmc.Procurement.Application.Features.UserRoles.Commands;
 using Drmc.Procurement.Application.Features.UserRoles.DTO;
 using Drmc.Procurement.Application.Features.UserRoles.Queries;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Drmc.Procurement.WebApi.Controllers;
 
 [ApiController]
+[Authorize(Roles = "System Administrator")]
 [Route("api/Users/{userId:int}/roles")]
 public class UserRolesController(IDispatcher dispatcher) : ControllerBase
 {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { FileText, Pencil, ChevronDown, X, Trash2, Plus, Layers } from '@lucide/vue'
 
+import PPMPConfirmModal from './PPMPConfirmModal.vue'
 import PPMPSupportingDocumentsField from './PPMPSupportingDocumentsField.vue'
 import PPMPProjectTypeField from './PPMPProjectTypeField.vue'
 import type { PlanningYearCategoryDto } from '../models/master-data.types'
@@ -98,6 +99,45 @@ const availableTeamsForEditingItem = computed(() =>
     ? getAvailableTeamsForAllocations(getItemTeamAllocations(editingItem.value))
     : [],
 )
+
+const pendingRemoveItemId = ref<number | null>(null)
+const showEditDoneConfirm = ref(false)
+const pendingRemoveAllocation = ref<
+  | { type: 'team'; teamId: number; label: string; quantity: number }
+  | { type: 'section'; sectionId: string; label: string; quantity: number }
+  | null
+>(null)
+
+const pendingRemoveItem = computed(() =>
+  pendingRemoveItemId.value !== null
+    ? categoryItems.value.find((entry) => entry.lineId === pendingRemoveItemId.value) ?? null
+    : null,
+)
+
+function confirmRemoveItem(): void {
+  if (pendingRemoveItemId.value !== null) {
+    removeItem(pendingRemoveItemId.value)
+  }
+  pendingRemoveItemId.value = null
+}
+
+function confirmEditDone(): void {
+  showEditDoneConfirm.value = false
+  cancelEditingItem()
+}
+
+function confirmRemoveAllocation(): void {
+  if (!editingItem.value || !pendingRemoveAllocation.value) {
+    pendingRemoveAllocation.value = null
+    return
+  }
+  if (pendingRemoveAllocation.value.type === 'team') {
+    removeItemTeamAllocation(editingItem.value, pendingRemoveAllocation.value.teamId)
+  } else {
+    removeItemSection(editingItem.value, pendingRemoveAllocation.value.sectionId)
+  }
+  pendingRemoveAllocation.value = null
+}
 </script>
 
 <template>
@@ -259,7 +299,7 @@ const availableTeamsForEditingItem = computed(() =>
               class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200/90 bg-white text-red-500 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600"
               title="Remove item"
               aria-label="Remove item"
-              @click="removeItem(item.lineId)"
+              @click="pendingRemoveItemId = item.lineId"
             >
               <Trash2 :size="14" />
             </button>
@@ -610,7 +650,14 @@ const availableTeamsForEditingItem = computed(() =>
                 <button
                   type="button"
                   class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                  @click="removeItemTeamAllocation(editingItem, allocation.teamId)"
+                  @click="
+                    pendingRemoveAllocation = {
+                      type: 'team',
+                      teamId: allocation.teamId,
+                      label: getTeamName(allocation.teamId),
+                      quantity: allocation.quantity,
+                    }
+                  "
                 >
                   <Trash2 :size="14" />
                   <span>Remove</span>
@@ -646,7 +693,14 @@ const availableTeamsForEditingItem = computed(() =>
                   v-if="!isSectionScopedUser"
                   type="button"
                   class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                  @click="removeItemSection(editingItem, allocation.sectionId)"
+                  @click="
+                    pendingRemoveAllocation = {
+                      type: 'section',
+                      sectionId: allocation.sectionId,
+                      label: allocation.sectionName,
+                      quantity: allocation.quantity,
+                    }
+                  "
                 >
                   <Trash2 :size="14" />
                   <span>Remove</span>
@@ -677,12 +731,79 @@ const availableTeamsForEditingItem = computed(() =>
           <button
             type="button"
             class="drmc-btn-primary px-5 py-2 text-xs font-semibold sm:text-sm"
-            @click="cancelEditingItem"
+            @click="showEditDoneConfirm = true"
           >
             Done
           </button>
         </div>
       </div>
     </div>
+
+    <PPMPConfirmModal
+      :open="pendingRemoveItem !== null"
+      title="Remove Procurement Item"
+      description="Are you sure you want to remove this item from your PPMP?"
+      confirm-label="Yes, Remove Item"
+      @cancel="pendingRemoveItemId = null"
+      @confirm="confirmRemoveItem"
+    >
+      <template v-if="pendingRemoveItem" #details>
+        <div class="space-y-1.5">
+          <p><span class="font-semibold text-slate-900">Item:</span> {{ getDescription(pendingRemoveItem) }}</p>
+          <p><span class="font-semibold text-slate-900">Quantity:</span> {{ pendingRemoveItem.quantity }} {{ pendingRemoveItem.unit }}</p>
+          <p><span class="font-semibold text-slate-900">Estimated Budget:</span> {{ formatCurrency(pendingRemoveItem.quantity * pendingRemoveItem.unitPrice) }}</p>
+        </div>
+      </template>
+    </PPMPConfirmModal>
+
+    <PPMPConfirmModal
+      :open="showEditDoneConfirm && editingItem !== null"
+      title="Confirm Item Changes"
+      description="Please review the updated item details and allocations before saving."
+      confirm-label="Confirm & Done"
+      @cancel="showEditDoneConfirm = false"
+      @confirm="confirmEditDone"
+    >
+      <template v-if="editingItem" #details>
+        <div class="space-y-1.5">
+          <p><span class="font-semibold text-slate-900">Item:</span> {{ getDescription(editingItem) }}</p>
+          <p><span class="font-semibold text-slate-900">Total Quantity:</span> {{ editingItem.quantity }} {{ editingItem.unit }}</p>
+          <p><span class="font-semibold text-slate-900">Estimated Budget:</span> {{ formatCurrency(editingItem.quantity * editingItem.unitPrice) }}</p>
+          <div>
+            <p class="font-semibold text-slate-900">
+              {{ isSectionScopedUser ? 'Teams:' : 'Sub-Units:' }}
+            </p>
+            <ul class="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+              <template v-if="isSectionScopedUser">
+                <li v-for="alloc in getItemTeamAllocations(editingItem)" :key="alloc.teamId">
+                  {{ getTeamName(alloc.teamId) }} — {{ alloc.quantity }} {{ editingItem.unit }}
+                </li>
+              </template>
+              <template v-else>
+                <li v-for="alloc in editingItem.sectionAllocations ?? []" :key="alloc.sectionId">
+                  {{ alloc.sectionName }} — {{ alloc.quantity }} {{ editingItem.unit }}
+                </li>
+              </template>
+            </ul>
+          </div>
+        </div>
+      </template>
+    </PPMPConfirmModal>
+
+    <PPMPConfirmModal
+      :open="pendingRemoveAllocation !== null"
+      :title="pendingRemoveAllocation?.type === 'team' ? 'Remove Team Allocation' : 'Remove Sub-Unit Allocation'"
+      description="Remove this allocation from the item?"
+      confirm-label="Yes, Remove"
+      @cancel="pendingRemoveAllocation = null"
+      @confirm="confirmRemoveAllocation"
+    >
+      <template v-if="pendingRemoveAllocation && editingItem" #details>
+        <div class="space-y-1">
+          <p><span class="font-semibold text-slate-900">Name:</span> {{ pendingRemoveAllocation.label }}</p>
+          <p><span class="font-semibold text-slate-900">Quantity:</span> {{ pendingRemoveAllocation.quantity }} {{ editingItem.unit }}</p>
+        </div>
+      </template>
+    </PPMPConfirmModal>
   </Teleport>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { FileText, Paperclip, Plus, Trash2, Upload } from '@lucide/vue'
+import { FileText, Paperclip, Trash2, Upload } from '@lucide/vue'
+import PPMPConfirmModal from './PPMPConfirmModal.vue'
 import type { PPMPDocumentApi } from '../models/ppmp-api.types'
 import type { PendingSupportingAttachment } from '../models/ppmp.types'
 
@@ -14,6 +15,16 @@ const SUPPORTING_DOCUMENT_CHOICES = [
 
 const CUSTOM_CHOICE = '__custom__'
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
+const ALLOWED_EXTENSIONS = new Set([
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.png',
+  '.jpg',
+  '.jpeg',
+])
 
 const props = withDefaults(
   defineProps<{
@@ -43,6 +54,11 @@ const customTypeInput = ref('')
 const activeUploadDocType = ref<string>(SUPPORTING_DOCUMENT_CHOICES[0])
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const fileError = ref('')
+const pendingRemoveTarget = ref<
+  | { kind: 'pending'; localId: string; fileName: string; documentType: string }
+  | { kind: 'uploaded'; documentId: number; fileName: string; documentType: string }
+  | null
+>(null)
 
 const totalAttachmentCount = computed(
   () => props.uploadedDocuments.length + props.pendingAttachments.length,
@@ -110,6 +126,13 @@ function handleFileSelected(event: Event): void {
   const nextPending = [...props.pendingAttachments]
 
   for (const file of files) {
+    const dotIndex = file.name.lastIndexOf('.')
+    const ext = dotIndex >= 0 ? file.name.slice(dotIndex).toLowerCase() : ''
+    if (!ALLOWED_EXTENSIONS.has(ext)) {
+      fileError.value = `"${file.name}" is not supported. Please upload a PDF, Word, Excel, or Image file.`
+      continue
+    }
+
     if (file.size > MAX_FILE_SIZE_BYTES) {
       fileError.value = `"${file.name}" exceeds the 10 MB file size limit.`
       continue
@@ -139,6 +162,16 @@ function removeUploadedDocument(documentId: number): void {
   const remaining = props.uploadedDocuments.filter((doc) => doc.ppmpDocumentId !== documentId)
   emit('remove-uploaded', documentId)
   syncSummary(props.pendingAttachments, remaining)
+}
+
+function confirmRemoveAttachment(): void {
+  if (!pendingRemoveTarget.value) return
+  if (pendingRemoveTarget.value.kind === 'pending') {
+    removePendingAttachment(pendingRemoveTarget.value.localId)
+  } else {
+    removeUploadedDocument(pendingRemoveTarget.value.documentId)
+  }
+  pendingRemoveTarget.value = null
 }
 
 function formatFileSize(bytes: number): string {
@@ -180,44 +213,54 @@ function formatFileSize(bytes: number): string {
     </div>
 
     
-    <!-- DYNAMIC DOCUMENT TYPE PICKER + ATTACH -->
-    <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
-      <div class="flex flex-col gap-2 sm:flex-row">
-        <select
-          v-model="selectedChoice"
-          class="drmc-input bg-white text-sm sm:w-64"
-          :disabled="disabled"
-        >
-          <option
-            v-for="choice in SUPPORTING_DOCUMENT_CHOICES"
-            :key="choice"
-            :value="choice"
+    <!-- STEP-BY-STEP DOCUMENT TYPE PICKER & UPLOAD -->
+    <div class="mt-3.5 grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_auto]">
+      <div class="space-y-1.5">
+        <span class="block text-xs font-semibold text-slate-700">
+          Step 1: Select document type
+        </span>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <select
+            v-model="selectedChoice"
+            class="drmc-input bg-white text-sm sm:w-64"
+            :disabled="disabled"
           >
-            {{ choice }}
-          </option>
-          <option :value="CUSTOM_CHOICE">Other (Specify Document Type)...</option>
-        </select>
+            <option
+              v-for="choice in SUPPORTING_DOCUMENT_CHOICES"
+              :key="choice"
+              :value="choice"
+            >
+              {{ choice }}
+            </option>
+            <option :value="CUSTOM_CHOICE">Other (Type Custom Name)...</option>
+          </select>
 
-        <input
-          v-if="selectedChoice === CUSTOM_CHOICE"
-          v-model="customTypeInput"
-          type="text"
-          maxlength="100"
-          placeholder="Enter document type (e.g. Board Resolution)"
-          class="drmc-input flex-1 bg-white text-sm"
-          :disabled="disabled"
-        />
+          <input
+            v-if="selectedChoice === CUSTOM_CHOICE"
+            v-model="customTypeInput"
+            type="text"
+            maxlength="100"
+            placeholder="Enter document name (e.g. Board Resolution)"
+            class="drmc-input flex-1 bg-white text-sm"
+            :disabled="disabled"
+          />
+        </div>
       </div>
 
-      <button
-        type="button"
-        :disabled="disabled || !activeDocumentType"
-        class="drmc-btn-secondary shrink-0 px-4 py-2.5 text-xs sm:text-sm"
-        @click="triggerFilePicker(activeDocumentType)"
-      >
-        <Plus :size="15" />
-        Attach File
-      </button>
+      <div class="space-y-1.5">
+        <span class="block text-xs font-semibold text-slate-700">
+          Step 2: Choose file
+        </span>
+        <button
+          type="button"
+          :disabled="disabled || !activeDocumentType"
+          class="drmc-btn-primary w-full shrink-0 px-4 py-2.5 text-xs sm:w-auto sm:text-sm"
+          @click="triggerFilePicker(activeDocumentType)"
+        >
+          <Upload :size="15" />
+          Choose File from Computer
+        </button>
+      </div>
     </div>
 
     <p v-if="fileError" class="mt-2 text-xs font-medium text-red-600">
@@ -252,7 +295,14 @@ function formatFileSize(bytes: number): string {
           type="button"
           :disabled="disabled"
           class="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-          @click="removeUploadedDocument(doc.ppmpDocumentId)"
+          @click="
+            pendingRemoveTarget = {
+              kind: 'uploaded',
+              documentId: doc.ppmpDocumentId,
+              fileName: doc.fileName,
+              documentType: doc.documentType,
+            }
+          "
         >
           <Trash2 :size="13" />
           Remove
@@ -285,7 +335,14 @@ function formatFileSize(bytes: number): string {
           type="button"
           :disabled="disabled"
           class="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-          @click="removePendingAttachment(att.localId)"
+          @click="
+            pendingRemoveTarget = {
+              kind: 'pending',
+              localId: att.localId,
+              fileName: att.file.name,
+              documentType: att.documentType,
+            }
+          "
         >
           <Trash2 :size="13" />
           Remove
@@ -299,5 +356,14 @@ function formatFileSize(bytes: number): string {
     >
       Required for Additional Sheet items: please attach at least one supporting document file (such as Purchase Request or Market Scoping Form).
     </p>
+
+    <PPMPConfirmModal
+      :open="pendingRemoveTarget !== null"
+      title="Remove Attached File"
+      :description="`Remove ${pendingRemoveTarget?.fileName} (${pendingRemoveTarget?.documentType}) from this item?`"
+      confirm-label="Yes, Remove File"
+      @cancel="pendingRemoveTarget = null"
+      @confirm="confirmRemoveAttachment"
+    />
   </div>
 </template>

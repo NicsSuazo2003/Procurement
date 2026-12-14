@@ -13,5 +13,9 @@ public interface IPlanningYearCategoryService
     Task<PlanningYearCategoryDto> AssignAsync(
         AssignPlanningYearCategoryRequest request);
 
+    Task<PlanningYearCategoryDto?> UpdateDefaultsAsync(
+        int id,
+        UpdatePlanningYearCategoryDefaultsRequest request);
+
     Task<bool> SetActiveStatusAsync(int id, bool isActive);
 }

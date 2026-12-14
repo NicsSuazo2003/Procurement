@@ -22,6 +22,10 @@ public sealed record DistributeAPPCommand(
 public sealed record AcknowledgeAPPDistributionCommand(
     int DistributionId,
     int AcknowledgedBy) : ICommand<APPDetailDto>;
+public sealed record RecordAPPPostingCommand(
+    int AppId,
+    int RecordedBy,
+    RecordAPPPostingRequest Request) : ICommand<APPDetailDto>;
 public sealed record UpdateAPPItemCommand(
     int AppId,
     int AppItemId,
@@ -102,4 +106,16 @@ public sealed class AcknowledgeAPPDistributionHandler(IAPPService service)
         service.AcknowledgeDistributionAsync(
             request.DistributionId,
             request.AcknowledgedBy);
+}
+
+public sealed class RecordAPPPostingHandler(IAPPService service)
+    : IRequestHandler<RecordAPPPostingCommand, APPDetailDto>
+{
+    public Task<APPDetailDto> Handle(
+        RecordAPPPostingCommand request,
+        CancellationToken cancellationToken = default) =>
+        service.RecordPostingAsync(
+            request.AppId,
+            request.RecordedBy,
+            request.Request);
 }

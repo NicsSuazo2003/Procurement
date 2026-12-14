@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { Plus, Trash2, ArrowLeft, ArrowRight, Check } from '@lucide/vue'
 
+import PPMPConfirmModal from './PPMPConfirmModal.vue'
 import PPMPProjectTypeField from './PPMPProjectTypeField.vue'
 import PPMPSupportingDocumentsField from './PPMPSupportingDocumentsField.vue'
 import type { PlanningYearCategoryDto } from '../models/master-data.types'
@@ -102,12 +103,33 @@ const isStep1Valid = computed(() => {
   )
 })
 
+const step1MissingFields = computed<string[]>(() => {
+  const d = currentDraft.value
+  const missing: string[] = []
+  if (!d.generalDescriptionAndObjective.trim()) missing.push('General Description')
+  if (!isPPMPProjectType(d.projectType)) missing.push('Project Type')
+  if (d.preProcurementConference === null) missing.push('Pre-Procurement Conference (Yes/No)')
+  if (!d.unit.trim()) missing.push('Unit of Issue')
+  const hasValidUnitPrice =
+    Number.isFinite(Number(d.unitPrice)) &&
+    Number(d.unitPrice) >= 0 &&
+    Math.abs(Number(d.unitPrice) * 100 - Math.round(Number(d.unitPrice) * 100)) <= 0.000001
+  if (!hasValidUnitPrice) missing.push('ABC / Unit')
+  if (d.pendingAttachments.length === 0 || !d.attachedSupportingDocuments.trim()) {
+    missing.push('At least 1 Supporting Document file')
+  }
+  return missing
+})
+
 function goToStep(step: 1 | 2): void {
   if (step === 2 && !isStep1Valid.value) return
   currentStep.value = step
 }
 
+const showAddConfirm = ref(false)
+
 async function handleAddManualItem(): Promise<void> {
+  showAddConfirm.value = false
   await addManualItem(activeCategory)
   if (currentDraft.value.generalDescriptionAndObjective.trim().length === 0) {
     currentStep.value = 1
@@ -255,9 +277,17 @@ async function handleAddManualItem(): Promise<void> {
 
       <!-- STEP 1 NAVIGATION -->
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5">
-        <p class="text-xs text-slate-500">
-          Items entered here are PPMP line items and are not added to the official item catalogue.
-        </p>
+        <div class="space-y-1">
+          <p v-if="step1MissingFields.length > 0" class="text-xs font-medium text-amber-700">
+            Still needed before continuing: {{ step1MissingFields.join(', ') }}
+          </p>
+          <p v-else class="text-xs font-medium text-emerald-700">
+            Ready for the next step.
+          </p>
+          <p class="text-xs text-slate-500">
+            Items entered here are PPMP line items and are not added to the official item catalogue.
+          </p>
+        </div>
 
         <button
           type="button"
@@ -472,20 +502,67 @@ async function handleAddManualItem(): Promise<void> {
           Back: Project & Schedule
         </button>
 
-        <button
-          type="button"
-          :disabled="
-            isSaving ||
-            draftTotalQuantity(currentDraft) <= 0 ||
-            (isSectionScopedUser && !hasValidTeamQuantities)
-          "
-          class="drmc-btn-primary px-6 py-2.5 text-sm"
-          @click="handleAddManualItem"
-        >
-          <Plus :size="17" />
-          {{ isSaving ? 'Adding...' : 'Add Item to PPMP' }}
-        </button>
+        <div class="flex flex-col items-end gap-1.5">
+          <p
+            v-if="
+              draftTotalQuantity(currentDraft) <= 0 ||
+              (isSectionScopedUser && !hasValidTeamQuantities)
+            "
+            class="text-xs font-medium text-amber-700"
+          >
+            Select at least one {{ isSectionScopedUser ? 'team' : 'sub-unit' }} above and enter a quantity greater than 0.
+          </p>
+          <button
+            type="button"
+            :disabled="
+              isSaving ||
+              draftTotalQuantity(currentDraft) <= 0 ||
+              (isSectionScopedUser && !hasValidTeamQuantities)
+            "
+            class="drmc-btn-primary px-6 py-2.5 text-sm"
+            @click="showAddConfirm = true"
+          >
+            <Plus :size="17" />
+            {{ isSaving ? 'Adding...' : 'Add Item to PPMP' }}
+          </button>
+        </div>
       </div>
     </div>
+
+    <PPMPConfirmModal
+      :open="showAddConfirm"
+      title="Confirm Add Additional Sheet Item"
+      description="Please review the project details and attached supporting documents before adding this item to your PPMP."
+      :confirm-label="isSaving ? 'Adding...' : 'Confirm & Add Item'"
+      :busy="isSaving"
+      @cancel="showAddConfirm = false"
+      @confirm="handleAddManualItem"
+    >
+      <template #details>
+        <div class="space-y-1.5">
+          <p><span class="font-semibold text-slate-900">Project:</span> {{ currentDraft.generalDescriptionAndObjective }}</p>
+          <p><span class="font-semibold text-slate-900">Quantity:</span> {{ draftTotalQuantity(currentDraft) }} {{ currentDraft.unit }}</p>
+          <p><span class="font-semibold text-slate-900">Estimated Budget:</span> {{ formatCurrency(draftTotalQuantity(currentDraft) * currentDraft.unitPrice) }}</p>
+          <div>
+            <p class="font-semibold text-slate-900">
+              {{ isSectionScopedUser ? 'Teams:' : 'Sub-Units:' }}
+            </p>
+            <ul class="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+              <template v-if="isSectionScopedUser">
+                <li v-for="alloc in currentDraft.teamAllocations" :key="alloc.teamId">
+                  {{ getTeamName(alloc.teamId) }} — {{ alloc.quantity }} {{ currentDraft.unit }}
+                </li>
+              </template>
+              <template v-else>
+                <li v-for="alloc in currentDraft.sectionAllocations" :key="alloc.sectionId">
+                  {{ alloc.sectionName }} — {{ alloc.quantity }} {{ currentDraft.unit }}
+                </li>
+              </template>
+            </ul>
+          </div>
+          <p><span class="font-semibold text-slate-900">Attachments:</span> {{ currentDraft.attachedSupportingDocuments }}</p>
+        </div>
+      </template>
+    </PPMPConfirmModal>
   </div>
 </template>

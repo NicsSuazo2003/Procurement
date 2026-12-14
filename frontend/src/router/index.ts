@@ -17,6 +17,7 @@ import ManagePreferredCategoriesView from '@/features/ppmp-app/views/ManagePrefe
 import MyTeamsView from '@/features/ppmp-app/views/MyTeamsView.vue'
 import APPManagementView from '@/features/app-planning/views/APPManagementView.vue'
 import PlanningLifecycleView from '@/features/planning-lifecycle/views/PlanningLifecycleView.vue'
+import PlanningSetupView from '@/features/planning-lifecycle/views/PlanningSetupView.vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -93,6 +94,14 @@ const router = createRouter({
     roles: ['Procurement Staff', 'System Administrator'],
   },
 },
+        {
+          path: 'planning-setup',
+          name: 'planning-setup',
+          component: PlanningSetupView,
+          meta: {
+            roles: ['Procurement Staff', 'System Administrator'],
+          },
+        },
         {
           path: 'procurement-projects',
           name: 'procurement-projects',
@@ -232,6 +241,7 @@ const ROUTE_TITLES: Record<string, string> = {
   'procurement-review': 'Procurement Review',
   'procurement-edit-ppmp': 'Edit PPMP',
   'catalogue-items': 'Catalogue Management',
+  'planning-setup': 'Planning Year Setup',
   'procurement-projects': 'Procurement Projects',
   'app-management': 'Annual Procurement Plans',
   'app-detail': 'APP Details',

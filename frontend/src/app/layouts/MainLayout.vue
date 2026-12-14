@@ -18,6 +18,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  CalendarRange,
 } from '@lucide/vue'
 
 import { useAuthStore } from '@/stores/auth'
@@ -196,6 +197,14 @@ const navSections = computed(() => [
   {
     title: 'Catalogue & Configuration',
     items: [
+      {
+        label: 'Planning Year Setup',
+        to: '/planning-setup',
+        icon: CalendarRange,
+        visible: isProcurementOrAdmin.value,
+        badge: 0,
+        badgeAria: '',
+      },
       {
         label: 'Catalogue Management',
         to: '/catalogue/items',

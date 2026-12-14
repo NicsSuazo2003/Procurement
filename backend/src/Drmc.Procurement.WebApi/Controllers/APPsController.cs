@@ -280,6 +280,30 @@ public class APPsController(
         }
     }
 
+    [HttpPatch("{id:int}/posting")]
+    [Authorize(Roles = APPApprovalRoles.PreparedBy + ",Procurement Staff,System Administrator")]
+    public async Task<IActionResult> RecordPosting(
+        int id,
+        [FromBody] RecordAPPPostingRequest request)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue) return Forbid();
+        try
+        {
+            return Ok(await dispatcher.Send(
+                new RecordAPPPostingCommand(id, userId.Value, request),
+                HttpContext.RequestAborted));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
     [HttpPut("{appId:int}/items/{appItemId:int}")]
     [Authorize(Roles = APPApprovalRoles.PreparedBy + ",Procurement Staff,System Administrator")]
     public async Task<IActionResult> UpdateItem(

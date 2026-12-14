@@ -7,6 +7,7 @@ namespace Drmc.Procurement.Application.Features.PPMPs.Commands;
 
 public sealed class SubmitPPMPHandler(
     IPPMPRepository ppmpRepository,
+    IPPMPReferenceRepository referenceRepository,
     IPPMPReadRepository readRepository)
     : IRequestHandler<SubmitPPMPCommand, PPMPDetailDto>
 {
@@ -46,6 +47,16 @@ public sealed class SubmitPPMPHandler(
         {
             throw new InvalidOperationException(
                 "Only Draft PPMPs can be submitted.");
+        }
+
+        var planningYear = await referenceRepository.GetPlanningYearAsync(
+            ppmp.PlanningYearId,
+            cancellationToken);
+        if (planningYear == null ||
+            !string.Equals(planningYear.Status, "Open", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "This planning year is closed for PPMP submissions.");
         }
 
         if (ppmp.Items.Count == 0)
