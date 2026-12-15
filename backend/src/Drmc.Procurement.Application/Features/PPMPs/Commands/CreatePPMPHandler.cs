@@ -76,14 +76,14 @@ public sealed class CreatePPMPHandler(
             hasInitialPPMP)
         {
             throw new InvalidOperationException(
-                "An initial PPMP already exists for this unit and planning year. Submit a Supplemental PPMP for additional needs.");
+                "An Initial Annual PPMP already exists for your unit in this planning year. To add items, reflect new funds, or revise your plan, select 'Supplemental / Revised PPMP' instead.");
         }
 
         if (string.Equals(ppmpType, PPMPTypes.Supplemental, StringComparison.OrdinalIgnoreCase) &&
             !hasInitialPPMP)
         {
             throw new InvalidOperationException(
-                "An Initial PPMP must be created before submitting a Supplemental PPMP.");
+                "Please submit your unit's Initial Annual PPMP for this planning year first before creating a Supplemental / Revised PPMP.");
         }
 
         if (!string.Equals(planningYear.Status, "Open", StringComparison.OrdinalIgnoreCase))

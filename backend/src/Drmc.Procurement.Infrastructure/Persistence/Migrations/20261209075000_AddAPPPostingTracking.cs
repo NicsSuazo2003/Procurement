@@ -11,24 +11,16 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<DateTime>(
-                name: "GppbSubmittedAt",
-                table: "APPs",
-                type: "datetime2",
-                nullable: true);
+            migrationBuilder.Sql(@"
+IF COL_LENGTH('dbo.APPs', 'GppbSubmittedAt') IS NULL
+    ALTER TABLE [APPs] ADD [GppbSubmittedAt] datetime2 NULL;
 
-            migrationBuilder.AddColumn<string>(
-                name: "PostingReference",
-                table: "APPs",
-                type: "nvarchar(300)",
-                maxLength: 300,
-                nullable: true);
+IF COL_LENGTH('dbo.APPs', 'PostingReference') IS NULL
+    ALTER TABLE [APPs] ADD [PostingReference] nvarchar(300) NULL;
 
-            migrationBuilder.AddColumn<DateTime>(
-                name: "TransparencyPostedAt",
-                table: "APPs",
-                type: "datetime2",
-                nullable: true);
+IF COL_LENGTH('dbo.APPs', 'TransparencyPostedAt') IS NULL
+    ALTER TABLE [APPs] ADD [TransparencyPostedAt] datetime2 NULL;
+");
         }
 
         /// <inheritdoc />

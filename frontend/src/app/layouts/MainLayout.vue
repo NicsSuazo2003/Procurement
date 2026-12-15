@@ -25,6 +25,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useUnitHeadApprovalsStore } from '@/stores/unit-head-approvals'
 import { useProcurementReviewCountStore } from '@/stores/procurement-review-count'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
+import { usePurchaseRequestApprovalsStore } from '@/stores/purchase-request-approvals'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +33,7 @@ const authStore = useAuthStore()
 const unitHeadApprovals = useUnitHeadApprovalsStore()
 const procurementReview = useProcurementReviewCountStore()
 const appApprovals = useAppApprovalsStore()
+const prApprovals = usePurchaseRequestApprovalsStore()
 
 const isMobileMenuOpen = ref(false)
 const isSidebarCollapsed = ref(false)
@@ -107,19 +109,40 @@ const appPendingCount = computed(() =>
   isAppApproverRole.value ? appApprovals.pendingAppCount : 0,
 )
 
+const returnedPpmpCount = computed(() =>
+  isEndUser.value ? appApprovals.pendingReturnedPpmpCount : 0,
+)
+
+const isPrActionRole = computed(() =>
+  prApprovals.actionableStatuses.size > 0,
+)
+
+const prPendingCount = computed(() =>
+  isPrActionRole.value ? prApprovals.pendingCount : 0,
+)
+
 const totalPendingAlerts = computed(
   () =>
     unitHeadPendingCount.value +
     procurementPendingCount.value +
     pbdcPendingCount.value +
-    appPendingCount.value,
+    appPendingCount.value +
+    prPendingCount.value +
+    returnedPpmpCount.value,
 )
 
 const notificationTargetRoute = computed(() => {
-  if (unitHeadPendingCount.value > 0 || isUnitHead.value) return '/unit-head/ppmp-approvals'
-  if (procurementPendingCount.value > 0 || isProcurementStaff.value) return '/procurement-review'
-  if (pbdcPendingCount.value > 0 || isPbdcUser.value) return '/planning-lifecycle'
-  return '/app'
+  if (unitHeadPendingCount.value > 0) return '/unit-head/ppmp-approvals'
+  if (procurementPendingCount.value > 0) return '/procurement-review'
+  if (pbdcPendingCount.value > 0) return '/planning-lifecycle'
+  if (appPendingCount.value > 0) return '/app'
+  if (prPendingCount.value > 0) return '/purchase-requests'
+  if (returnedPpmpCount.value > 0) return '/ppmp'
+  if (isUnitHead.value) return '/unit-head/ppmp-approvals'
+  if (isProcurementStaff.value) return '/procurement-review'
+  if (isPbdcUser.value) return '/planning-lifecycle'
+  if (canAccessAPPManagement.value) return '/app'
+  return '/purchase-requests'
 })
 
 const navSections = computed(() => [
@@ -144,8 +167,8 @@ const navSections = computed(() => [
         to: '/ppmp',
         icon: ClipboardList,
         visible: true,
-        badge: 0,
-        badgeAria: '',
+        badge: returnedPpmpCount.value,
+        badgeAria: `${returnedPpmpCount.value} returned PPMP(s) needing your action`,
       },
       {
         label: 'PPMP Approval Queue',
@@ -182,6 +205,14 @@ const navSections = computed(() => [
         visible: canAccessAPPManagement.value,
         badge: appPendingCount.value,
         badgeAria: `${appPendingCount.value} APP(s) awaiting your sign-off`,
+      },
+      {
+        label: 'Purchase Requests (PR)',
+        to: '/purchase-requests',
+        icon: ClipboardList,
+        visible: true,
+        badge: prPendingCount.value,
+        badgeAria: `${prPendingCount.value} Purchase Request(s) awaiting your action`,
       },
       {
         // Hidden until Part 2 Steps 3-4 (PR + Pre-Procurement) and Part 3 (Bidding SOP) backend endpoints are built.
@@ -264,8 +295,11 @@ function refreshRoleBadges() {
   if (isProcurementStaff.value) {
     void procurementReview.refresh()
   }
-  if (isPbdcUser.value || isAppApproverRole.value) {
+  if (isPbdcUser.value || isAppApproverRole.value || isEndUser.value) {
     void appApprovals.refresh()
+  }
+  if (isPrActionRole.value) {
+    void prApprovals.refresh()
   }
 }
 
@@ -274,11 +308,19 @@ watch(
   closeMobileMenu,
 )
 
+watch(
+  () => authStore.user?.userId,
+  () => {
+    refreshRoleBadges()
+  },
+)
+
 function handleUnauthorized() {
   authStore.logout(false)
   unitHeadApprovals.reset()
   procurementReview.reset()
   appApprovals.reset()
+  prApprovals.reset()
   closeMobileMenu()
 
   if (router.currentRoute.value.name !== 'login') {
@@ -296,6 +338,7 @@ function handleLogout() {
   unitHeadApprovals.reset()
   procurementReview.reset()
   appApprovals.reset()
+  prApprovals.reset()
   closeMobileMenu()
   router.replace({ name: 'login' })
 }
@@ -304,10 +347,8 @@ onMounted(() => {
   window.addEventListener('drmc:unauthorized', handleUnauthorized)
   window.addEventListener('keydown', handleLayoutKeydown)
 
-  if (isUnitHead.value || isProcurementStaff.value || isPbdcUser.value || isAppApproverRole.value) {
-    refreshRoleBadges()
-    badgePollInterval = window.setInterval(refreshRoleBadges, 60_000)
-  }
+  refreshRoleBadges()
+  badgePollInterval = window.setInterval(refreshRoleBadges, 60_000)
 })
 
 onUnmounted(() => {

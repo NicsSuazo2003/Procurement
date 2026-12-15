@@ -1258,7 +1258,25 @@ function formatHistoricalText(value: string | null): string {
               PPMP Submission Type
             </p>
             <p class="mt-1 font-semibold text-slate-900">
-              {{ ppmp.ppmpType }}
+              {{ ppmp.ppmpType === 'Supplemental' ? 'Supplemental / Revised PPMP' : 'Initial Annual PPMP' }}
+            </p>
+          </div>
+
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Plan Stage
+            </p>
+            <p class="mt-1">
+              <span
+                :class="[
+                  'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                  ppmp.planType === 'Final'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-sky-100 text-sky-800',
+                ]"
+              >
+                {{ ppmp.planType === 'Final' ? 'Final (Approved Budget)' : 'Indicative (Preliminary)' }}
+              </span>
             </p>
           </div>
 
@@ -1362,8 +1380,11 @@ function formatHistoricalText(value: string | null): string {
 
         <p class="mt-3 text-sm text-slate-600">
           This PPMP was submitted on
-          <strong class="text-slate-900">{{ formatDate(ppmp.submittedAt) }}</strong>.
-          End-users submit once; additional items or changes must be requested through Procurement during review.
+          <strong class="text-slate-900">{{ formatDate(ppmp.submittedAt) }}</strong>
+          and is now locked for review so approvers evaluate a fixed version.
+          If corrections are needed during review, your Unit Head, Procurement, or PBDC can return it for revision.
+          For additional items, new funding, urgent hospital needs, or post-approval updates later in the year, create a
+          <strong class="text-slate-900">Supplemental / Revised PPMP</strong>.
         </p>
       </section>
 

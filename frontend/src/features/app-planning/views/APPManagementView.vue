@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Layers,
+  CalendarClock,
 } from '@lucide/vue'
 
 import { useAuthStore } from '@/stores/auth'
@@ -145,6 +146,83 @@ function getCarriedFromIndicativeCount(yearId: number): number {
 const totalConsolidatedItems = computed(() =>
   app.value?.categories.reduce((total, category) => total + category.items.length, 0) ?? 0,
 )
+
+const SIX_MONTHS_DAYS = 180
+const UPCOMING_WINDOW_DAYS = 150
+
+function addSixMonths(isoDate: string): Date {
+  const date = new Date(isoDate)
+  date.setMonth(date.getMonth() + 6)
+  return date
+}
+
+function daysBetweenNow(isoDate: string): number {
+  const start = new Date(isoDate).getTime()
+  if (Number.isNaN(start)) return 0
+  return Math.max(0, Math.floor((Date.now() - start) / (1000 * 60 * 60 * 24)))
+}
+
+const semiAnnualReminders = computed(() => {
+  const openYearMap = new Map(
+    planningYears.value
+      .filter(year => year.status === 'Open')
+      .map(year => [year.planningYearId, year.year]),
+  )
+
+  return apps.value
+    .filter(record => record.status === 'Approved' && openYearMap.has(record.planningYearId))
+    .map(record => {
+      const daysElapsed = daysBetweenNow(record.createdAt)
+      const pendingSupplementalCount = pbdcApprovedPPMPCounts.value[record.planningYearId] ?? 0
+      const nextDueDate = addSixMonths(record.createdAt)
+      const isOverdue = daysElapsed >= SIX_MONTHS_DAYS
+      const isUpcoming = !isOverdue && daysElapsed >= UPCOMING_WINDOW_DAYS
+      const hasPendingSupplemental = pendingSupplementalCount > 0
+
+      return {
+        appId: record.appId,
+        appReference: record.appReference,
+        appType: record.appType,
+        planningYear: openYearMap.get(record.planningYearId) ?? '',
+        daysElapsed,
+        pendingSupplementalCount,
+        nextDueDateLabel: formatDatePH(nextDueDate.toISOString()),
+        isOverdue,
+        isUpcoming,
+        hasPendingSupplemental,
+        needsAttention: isOverdue || isUpcoming || hasPendingSupplemental,
+      }
+    })
+    .filter(item => item.needsAttention)
+})
+
+const detailSemiAnnualStatus = computed(() => {
+  const currentApp = app.value
+  if (!currentApp || currentApp.status !== 'Approved') return null
+
+  const baselineIso = currentApp.approvedAt ?? currentApp.createdAt
+  const daysElapsed = daysBetweenNow(baselineIso)
+  const nextDueDate = addSixMonths(baselineIso)
+  const pendingSupplementalCount = pbdcApprovedPPMPCounts.value[currentApp.planningYearId] ?? 0
+  const isOverdue = daysElapsed >= SIX_MONTHS_DAYS
+  const isUpcoming = !isOverdue && daysElapsed >= UPCOMING_WINDOW_DAYS
+  const hasPendingSupplemental = pendingSupplementalCount > 0
+
+  return {
+    daysElapsed,
+    nextDueDateLabel: formatDatePH(nextDueDate.toISOString()),
+    baselineDateLabel: formatDatePH(baselineIso),
+    pendingSupplementalCount,
+    isOverdue,
+    isUpcoming,
+    hasPendingSupplemental,
+    severity: isOverdue || hasPendingSupplemental
+      ? 'warning'
+      : isUpcoming
+        ? 'upcoming'
+        : 'ok',
+  }
+})
 
 const approvalStages = computed(() => {
   const currentApp = app.value
@@ -1093,6 +1171,58 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
         </p>
       </div>
 
+      <!-- SEMI-ANNUAL UPDATED APP REMINDER BANNER (RA 12009 / GPPB 6-MONTH RULE) -->
+      <div
+        v-if="semiAnnualReminders.length > 0"
+        class="rounded-xl border border-amber-300 bg-amber-50/90 p-4 text-sm text-amber-950 shadow-xs"
+      >
+        <div class="flex items-start gap-3">
+          <CalendarClock :size="20" class="mt-0.5 shrink-0 text-amber-700" />
+          <div class="min-w-0 flex-1 space-y-2">
+            <div>
+              <p class="font-bold text-amber-950">
+                Semi-Annual Updated APP Reminder (RA 12009 / GPPB 6-Month Rule)
+              </p>
+              <p class="mt-0.5 text-xs text-amber-900/90">
+                Under GPPB rules, approved APPs must be reviewed and consolidated into an <strong>Updated APP</strong> at least every <strong>6 months</strong>, or whenever new Supplemental / Revised PPMPs are approved by PBDC.
+              </p>
+            </div>
+
+            <div class="space-y-2">
+              <div
+                v-for="item in semiAnnualReminders"
+                :key="item.appId"
+                class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/80 px-3.5 py-2.5 text-xs"
+              >
+                <div class="space-y-0.5">
+                  <p class="font-semibold text-slate-900">
+                    {{ item.appReference }} (FY {{ item.planningYear }} · {{ item.appType }} APP)
+                  </p>
+                  <p class="text-slate-600">
+                    <span v-if="item.isOverdue" class="font-semibold text-amber-800">
+                      6-month review due ({{ item.daysElapsed }} days since baseline · target {{ item.nextDueDateLabel }}).
+                    </span>
+                    <span v-else-if="item.isUpcoming" class="font-semibold text-amber-800">
+                      Semi-annual update coming up on {{ item.nextDueDateLabel }} ({{ item.daysElapsed }} days elapsed).
+                    </span>
+                    <span v-if="item.hasPendingSupplemental" class="font-semibold text-brand-800">
+                      {{ item.pendingSupplementalCount }} PBDC-approved Supplemental / Revised PPMP(s) waiting for consolidation.
+                    </span>
+                  </p>
+                </div>
+
+                <RouterLink
+                  :to="{ name: 'app-detail', params: { id: item.appId } }"
+                  class="drmc-btn-primary text-xs"
+                >
+                  Open APP to Update
+                </RouterLink>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <section class="drmc-card overflow-hidden">
         <div class="border-b border-slate-200/80 bg-slate-50/50 px-5 py-4">
           <h2 class="text-base font-semibold text-slate-900">APPs by Planning Year</h2>
@@ -1306,6 +1436,62 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
           <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalAlternativeModesBudget ?? 0) }}</p>
         </div>
       </section>
+
+      <!-- SEMI-ANNUAL UPDATED APP SCHEDULE / REMINDER (DETAIL VIEW) -->
+      <div
+        v-if="detailSemiAnnualStatus"
+        :class="[
+          'flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm',
+          detailSemiAnnualStatus.severity === 'warning'
+            ? 'border-amber-300 bg-amber-50 text-amber-950'
+            : detailSemiAnnualStatus.severity === 'upcoming'
+              ? 'border-sky-300 bg-sky-50 text-sky-950'
+              : 'border-slate-200 bg-slate-50/80 text-slate-700',
+        ]"
+      >
+        <div class="flex items-start gap-2.5">
+          <CalendarClock
+            :size="18"
+            :class="[
+              'mt-0.5 shrink-0',
+              detailSemiAnnualStatus.severity === 'warning'
+                ? 'text-amber-700'
+                : detailSemiAnnualStatus.severity === 'upcoming'
+                  ? 'text-sky-700'
+                  : 'text-slate-500',
+            ]"
+          />
+          <div>
+            <p class="font-semibold">
+              <template v-if="detailSemiAnnualStatus.isOverdue">
+                Semi-Annual Updated APP Due (6-Month GPPB Review Reached)
+              </template>
+              <template v-else-if="detailSemiAnnualStatus.hasPendingSupplemental">
+                {{ detailSemiAnnualStatus.pendingSupplementalCount }} PBDC-Approved Supplemental PPMP(s) Ready for Updated APP
+              </template>
+              <template v-else-if="detailSemiAnnualStatus.isUpcoming">
+                Semi-Annual Updated APP Coming Due ({{ detailSemiAnnualStatus.nextDueDateLabel }})
+              </template>
+              <template v-else>
+                Semi-Annual Updated APP Schedule: Next 6-month review due on {{ detailSemiAnnualStatus.nextDueDateLabel }}
+              </template>
+            </p>
+            <p class="mt-0.5 text-xs opacity-85">
+              Last approved {{ detailSemiAnnualStatus.baselineDateLabel }} ({{ detailSemiAnnualStatus.daysElapsed }} day(s) ago).
+              Under RA 12009 / GPPB rules, consolidate any approved Supplemental / Revised PPMPs into an Updated APP at least every 6 months.
+            </p>
+          </div>
+        </div>
+
+        <button
+          v-if="isAPPPreparer && (detailSemiAnnualStatus.isOverdue || detailSemiAnnualStatus.isUpcoming || detailSemiAnnualStatus.hasPendingSupplemental)"
+          type="button"
+          class="drmc-btn-primary text-xs"
+          @click="activeDetailTab = 'distribution'"
+        >
+          Start Updated APP Revision
+        </button>
+      </div>
 
       <!-- APP DETAIL TABS -->
       <div

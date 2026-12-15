@@ -18,6 +18,7 @@ import MyTeamsView from '@/features/ppmp-app/views/MyTeamsView.vue'
 import APPManagementView from '@/features/app-planning/views/APPManagementView.vue'
 import PlanningLifecycleView from '@/features/planning-lifecycle/views/PlanningLifecycleView.vue'
 import PlanningSetupView from '@/features/planning-lifecycle/views/PlanningSetupView.vue'
+import PurchaseRequestsView from '@/features/purchase-requests/views/PurchaseRequestsView.vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -145,6 +146,16 @@ const router = createRouter({
           },
         },
         {
+          path: 'purchase-requests',
+          name: 'purchase-requests',
+          component: PurchaseRequestsView,
+        },
+        {
+          path: 'purchase-requests/:id',
+          name: 'purchase-request-detail',
+          component: PurchaseRequestsView,
+        },
+        {
           path: 'planning-lifecycle',
           name: 'planning-lifecycle',
           component: PlanningLifecycleView,
@@ -245,6 +256,8 @@ const ROUTE_TITLES: Record<string, string> = {
   'procurement-projects': 'Procurement Projects',
   'app-management': 'Annual Procurement Plans',
   'app-detail': 'APP Details',
+  'purchase-requests': 'Purchase Requests (PR)',
+  'purchase-request-detail': 'Purchase Request Details',
   'planning-lifecycle': 'PBDC Reconciliation',
   'unit-head-ppmp-approvals': 'Unit Head Approval Queue',
   'ppmp-preferences': 'Preferred Categories',

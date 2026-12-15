@@ -201,11 +201,12 @@ async function confirmSaveDraft(): Promise<void> {
               class="drmc-input h-11 font-medium"
               :disabled="isSaving || isEditMode"
             >
-              <option value="Initial">Initial annual PPMP</option>
-              <option value="Supplemental">Supplemental / Revised PPMP</option>
+              <option value="Initial">Initial Annual PPMP (1 per unit/year)</option>
+              <option value="Supplemental">Supplemental / Revised PPMP (As needed)</option>
             </select>
             <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-              One initial PPMP is allowed per unit and planning year; supplemental submissions may be repeated.
+              <strong>Initial:</strong> Your unit's main annual plan (1 per year).
+              <strong>Supplemental / Revised:</strong> Submit anytime for additional funds, urgent needs, budget/WFP realignment, or failed-bidding revisions.
             </p>
             <label
               v-if="submissionType === 'Supplemental'"
@@ -227,7 +228,7 @@ async function confirmSaveDraft(): Promise<void> {
               for="ppmp-plan-type"
               class="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500"
             >
-              Plan Type (HOP-QR-PRO-001)
+              Plan Stage (HOP-QR-PRO-001)
             </label>
             <select
               id="ppmp-plan-type"
@@ -235,11 +236,26 @@ async function confirmSaveDraft(): Promise<void> {
               class="drmc-input h-11 font-medium"
               :disabled="isSaving || isEditMode"
             >
-              <option value="Indicative">Indicative — Preliminary Plan (Before Final Budget)</option>
-              <option value="Final">Final — Official Plan (After Budget Approval)</option>
+              <option value="Indicative">Indicative — Preliminary (Before GAA / Final Budget)</option>
+              <option value="Final">Final — Official (After GAA / WFP Budget Approval)</option>
             </select>
             <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-              Choose <strong>Indicative</strong> while the fiscal-year budget is still proposed, or <strong>Final</strong> once the official budget (GAA / WFP) is approved.
+              Pick <strong>Indicative</strong> during budget preparation (feeds Indicative APP), or <strong>Final</strong> once GAA / hospital budget (WFP) is approved (feeds Final / Updated APP).
+            </p>
+          </div>
+        </div>
+
+        <!-- Plain-English NGPA Submission Rules Guide -->
+        <div class="mt-4 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-xs text-blue-950">
+          <p class="font-bold text-blue-900">
+            How PPMP Submissions Work (RA 12009 / NGPA Guide)
+          </p>
+          <div class="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <p class="leading-relaxed text-blue-900/90">
+              <strong>1. Annual Submissions:</strong> Submit <strong>1 Initial PPMP</strong> per fiscal year (<strong>Indicative</strong> before GAA approval; updated/reconciled to <strong>Final</strong> once GAA / WFP is approved).
+            </p>
+            <p class="leading-relaxed text-blue-900/90">
+              <strong>2. Supplemental / Revised PPMPs:</strong> No fixed limit — submit whenever needed for new funds/sub-allotments, urgent hospital needs, WFP realignment, or failed-bidding reviews (consolidated into an <strong>Updated APP</strong>).
             </p>
           </div>
         </div>

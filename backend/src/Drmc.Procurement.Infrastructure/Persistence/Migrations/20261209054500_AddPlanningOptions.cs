@@ -10,27 +10,22 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.CreateTable(
-                name: "PlanningOptions",
-                columns: table => new
-                {
-                    PlanningOptionId = table.Column<int>(type: "int", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
-                    OptionType = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
-                    Value = table.Column<string>(type: "nvarchar(150)", maxLength: 150, nullable: false),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true),
-                    SortOrder = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_PlanningOptions", x => x.PlanningOptionId);
-                });
+            migrationBuilder.Sql(@"
+IF OBJECT_ID('dbo.PlanningOptions', 'U') IS NULL
+BEGIN
+    CREATE TABLE [PlanningOptions] (
+        [PlanningOptionId] int NOT NULL IDENTITY,
+        [OptionType] nvarchar(50) NOT NULL,
+        [Value] nvarchar(150) NOT NULL,
+        [IsActive] bit NOT NULL DEFAULT CAST(1 AS bit),
+        [SortOrder] int NOT NULL,
+        CONSTRAINT [PK_PlanningOptions] PRIMARY KEY ([PlanningOptionId])
+    );
 
-            migrationBuilder.CreateIndex(
-                name: "IX_PlanningOptions_OptionType_Value",
-                table: "PlanningOptions",
-                columns: new[] { "OptionType", "Value" },
-                unique: true);
+    CREATE UNIQUE INDEX [IX_PlanningOptions_OptionType_Value]
+        ON [PlanningOptions] ([OptionType], [Value]);
+END
+");
         }
 
         /// <inheritdoc />
