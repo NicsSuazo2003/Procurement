@@ -1,6 +1,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import type { PPMPItem, PPMPPlanningFields } from '../models/ppmp.types'
+import type {
+  PendingSupportingAttachment,
+  PPMPItem,
+  PPMPItemTeamAllocation,
+  PPMPPlanningFields,
+} from '../models/ppmp.types'
 import type {
   PlanningYearCategoryDto,
   DepartmentSectionDto,
@@ -8,6 +13,7 @@ import type {
 } from '../models/master-data.types'
 import type {
   CreatePPMPRequest,
+  PPMPDetailApi,
   PPMPSubmissionType,
 } from '../models/ppmp-api.types'
 import {
@@ -15,9 +21,11 @@ import {
   isPPMPProjectType,
   normalizePPMPProjectType,
 } from '../models/ppmp-template.defaults'
+import type { TeamDto } from '../models/team.types'
 
 import { useAuthStore } from '@/stores/auth'
 import { ppmpApiService } from '../services/ppmpApiService'
+import { teamApiService } from '../services/teamApiService'
 import { userCategoryPreferenceApiService } from '../services/userCategoryPreferenceApiService'
 
 import { usePPMPFormViewModel } from './usePPMPFormViewModel'
@@ -29,7 +37,10 @@ interface SectionAllocationDraft {
   quantity: number
 }
 
+type TeamAllocationDraft = Pick<PPMPItemTeamAllocation, 'teamId' | 'quantity'>
+
 interface ManualItemDraft {
+  teamAllocations: TeamAllocationDraft[]
   generalDescriptionAndObjective: string
   projectType: string
   preProcurementConference: boolean | null
@@ -39,6 +50,7 @@ interface ManualItemDraft {
   expectedDeliveryImplementationPeriod: string
   sourceOfFunds: string
   attachedSupportingDocuments: string
+  pendingAttachments: PendingSupportingAttachment[]
   unit: string
   unitPrice: number
   sectionAllocations: SectionAllocationDraft[]
@@ -89,6 +101,12 @@ export function useCreatePPMPViewModel() {
 
   const selectedPlanningYearId = ref<number | null>(null)
   const submissionType = ref<PPMPSubmissionType>('Initial')
+  const planType = ref<'Indicative' | 'Final'>('Indicative')
+  const isAddendum = ref(false)
+  const carriedFromReference = ref<string | null>(null)
+  const editingDraftReference = ref<string | null>(null)
+  const showSubmitConfirmModal = ref(false)
+  const availableTeams = ref<TeamDto[]>([])
   const preferredCategories = ref<PlanningYearCategoryDto[]>([])
   const hasLoadedPreferences = ref(false)
   const isLoadingCategories = ref(false)
@@ -114,6 +132,21 @@ export function useCreatePPMPViewModel() {
 
     return departments.value.find((department) => department.departmentId === departmentId)
   })
+  const activeSections = computed(() => sections.value.filter((section) => section.isActive))
+  const isSectionScopedUser = computed(() => authStore.user?.sectionId != null)
+  const currentEndUserUnit = computed(() => {
+    const assignedSection = activeSections.value.find(
+      (section) => section.sectionId === authStore.user?.sectionId,
+    )
+
+    return (
+      authStore.user?.sectionName?.trim() ||
+      assignedSection?.sectionName ||
+      currentDepartment.value?.departmentName ||
+      form.value.department ||
+      ''
+    )
+  })
 
   const activeCategories = computed(() => preferredCategories.value)
 
@@ -135,35 +168,65 @@ export function useCreatePPMPViewModel() {
       null,
   )
 
-  const activeSections = computed(() => sections.value.filter((section) => section.isActive))
-
   function getCategoryName(categoryId: number): string {
     return activeCategories.value.find((category) => category.categoryId === categoryId)
       ?.categoryName ?? ''
   }
 
+  function getDefaultSectionAllocations(): SectionAllocationDraft[] {
+    if (!isSectionScopedUser.value) return []
+
+    const assignedSection = activeSections.value.find(
+      (section) => section.sectionId === authStore.user?.sectionId,
+    )
+    if (!assignedSection) return []
+
+    return [{
+      sectionId: String(assignedSection.sectionId),
+      sectionName: assignedSection.sectionName,
+      quantity: 0,
+    }]
+  }
+
+  async function loadAvailableTeams(): Promise<void> {
+    const sectionId = authStore.user?.sectionId
+    if (!isSectionScopedUser.value || sectionId == null) return
+
+    try {
+      availableTeams.value = await teamApiService.getBySection(sectionId)
+      pageError.value = ''
+    } catch (error) {
+      pageError.value =
+        error instanceof Error ? error.message : 'Unable to load your unit teams.'
+    }
+  }
+
   function createEmptyDraft(categoryId: number): ManualItemDraft {
     return {
+      teamAllocations: [],
       generalDescriptionAndObjective: '',
       projectType: 'Goods',
       preProcurementConference: null,
       ...getPPMPTemplateDefaults(getCategoryName(categoryId)),
+      pendingAttachments: [],
       unit: '',
       unitPrice: 0,
-      sectionAllocations: [],
+      sectionAllocations: getDefaultSectionAllocations(),
     }
   }
 
   function createEmptyCatalogueDraft(categoryId: number): CatalogueItemDraft {
     return {
       catalogueItemId: null,
+      teamAllocations: [],
       generalDescriptionAndObjective: '',
       projectType: 'Goods',
       preProcurementConference: null,
       ...getPPMPTemplateDefaults(getCategoryName(categoryId)),
+      pendingAttachments: [],
       unit: '',
       unitPrice: 0,
-      sectionAllocations: [],
+      sectionAllocations: getDefaultSectionAllocations(),
     }
   }
 
@@ -274,6 +337,8 @@ export function useCreatePPMPViewModel() {
       return
     }
 
+    if (!validateDraftTeamAllocations(draft)) return
+
     if (!draft.generalDescriptionAndObjective.trim()) {
       pageError.value =
         'Please enter the general description and objective of the project to be procured.'
@@ -341,18 +406,22 @@ export function useCreatePPMPViewModel() {
       return
     }
 
-    if (draft.sectionAllocations.length === 0) {
+    if (!isSectionScopedUser.value && draft.sectionAllocations.length === 0) {
       pageError.value = 'Please select at least one department section for this item.'
       return
     }
 
-    const invalidAllocation = draft.sectionAllocations.some(
-      (allocation) =>
-        !Number.isFinite(Number(allocation.quantity)) ||
-        Number(allocation.quantity) <= 0 ||
-        Math.abs(Number(allocation.quantity) * 100 - Math.round(Number(allocation.quantity) * 100)) >
-          0.000001,
-    )
+    const invalidAllocation =
+      !isSectionScopedUser.value &&
+      draft.sectionAllocations.some(
+        (allocation) =>
+          !Number.isFinite(Number(allocation.quantity)) ||
+          Number(allocation.quantity) <= 0 ||
+          Math.abs(
+            Number(allocation.quantity) * 100 -
+              Math.round(Number(allocation.quantity) * 100),
+          ) > 0.000001,
+      )
 
     if (invalidAllocation) {
       pageError.value =
@@ -370,7 +439,8 @@ export function useCreatePPMPViewModel() {
       lineId: nextLineId++,
       catalogItemId: catalogueItem.itemId,
       categoryId: category.categoryId,
-      teamId: null,
+      teamId: draft.teamAllocations[0]?.teamId ?? null,
+      teamAllocations: draft.teamAllocations.map((allocation) => ({ ...allocation })),
       code: catalogueItem.itemCode,
       name: catalogueItem.itemName,
       category: category.categoryName,
@@ -386,12 +456,11 @@ export function useCreatePPMPViewModel() {
       expectedDeliveryImplementationPeriod: draft.expectedDeliveryImplementationPeriod.trim(),
       sourceOfFunds: draft.sourceOfFunds.trim(),
       attachedSupportingDocuments: draft.attachedSupportingDocuments.trim(),
+      pendingAttachments: [...draft.pendingAttachments],
+      uploadedDocuments: [],
       quantity,
       unitPrice: Number(draft.unitPrice),
-      sectionAllocations: draft.sectionAllocations.map((allocation) => ({
-        ...allocation,
-        quantity: Number(allocation.quantity),
-      })),
+      sectionAllocations: draftSectionAllocations(draft),
     })
 
     catalogueItemDrafts.value[category.categoryId] = createEmptyCatalogueDraft(category.categoryId)
@@ -472,14 +541,63 @@ export function useCreatePPMPViewModel() {
   }
 
   function addDraftSection(categoryId: number, event: Event): void {
+    if (isSectionScopedUser.value) return
     addSectionToDraft(getItemDraft(categoryId), event)
   }
 
   function addCatalogueDraftSection(categoryId: number, event: Event): void {
+    if (isSectionScopedUser.value) return
     addSectionToDraft(getCatalogueItemDraft(categoryId), event)
   }
 
+  function getAvailableTeamsForAllocations(
+    allocations: readonly TeamAllocationDraft[],
+  ): TeamDto[] {
+    const selectedTeamIds = new Set(allocations.map((allocation) => allocation.teamId))
+    return availableTeams.value.filter((team) => !selectedTeamIds.has(team.teamId))
+  }
+
+  function addTeamToDraft(draft: ManualItemDraft, event: Event): void {
+    const select = event.target as HTMLSelectElement
+    const teamId = Number(select.value)
+
+    if (!teamId || draft.teamAllocations.some((allocation) => allocation.teamId === teamId)) {
+      select.value = ''
+      return
+    }
+
+    if (!availableTeams.value.some((team) => team.teamId === teamId)) return
+
+    draft.teamAllocations.push({ teamId, quantity: 0 })
+    select.value = ''
+  }
+
+  function addDraftTeamAllocation(categoryId: number, event: Event): void {
+    if (!isSectionScopedUser.value) return
+    addTeamToDraft(getItemDraft(categoryId), event)
+  }
+
+  function addCatalogueDraftTeamAllocation(categoryId: number, event: Event): void {
+    if (!isSectionScopedUser.value) return
+    addTeamToDraft(getCatalogueItemDraft(categoryId), event)
+  }
+
+  function removeDraftTeamAllocation(categoryId: number, teamId: number): void {
+    const draft = getItemDraft(categoryId)
+    draft.teamAllocations = draft.teamAllocations.filter(
+      (allocation) => allocation.teamId !== teamId,
+    )
+  }
+
+  function removeCatalogueDraftTeamAllocation(categoryId: number, teamId: number): void {
+    const draft = getCatalogueItemDraft(categoryId)
+    draft.teamAllocations = draft.teamAllocations.filter(
+      (allocation) => allocation.teamId !== teamId,
+    )
+  }
+
   function removeDraftSection(categoryId: number, sectionId: string): void {
+    if (isSectionScopedUser.value) return
     const draft = getItemDraft(categoryId)
 
     draft.sectionAllocations = draft.sectionAllocations.filter(
@@ -488,6 +606,7 @@ export function useCreatePPMPViewModel() {
   }
 
   function removeCatalogueDraftSection(categoryId: number, sectionId: string): void {
+    if (isSectionScopedUser.value) return
     const draft = getCatalogueItemDraft(categoryId)
 
     draft.sectionAllocations = draft.sectionAllocations.filter(
@@ -496,10 +615,70 @@ export function useCreatePPMPViewModel() {
   }
 
   function draftTotalQuantity(draft: ManualItemDraft): number {
+    if (isSectionScopedUser.value) {
+      return draft.teamAllocations.reduce(
+        (sum, allocation) => sum + Number(allocation.quantity || 0),
+        0,
+      )
+    }
+
     return draft.sectionAllocations.reduce(
       (sum, allocation) => sum + Number(allocation.quantity || 0),
       0,
     )
+  }
+
+  function draftSectionAllocations(draft: ManualItemDraft): SectionAllocationDraft[] {
+    const quantity = draftTotalQuantity(draft)
+    return draft.sectionAllocations.map((allocation) => ({
+      ...allocation,
+      quantity: isSectionScopedUser.value ? quantity : Number(allocation.quantity),
+    }))
+  }
+
+  function validateDraftTeamAllocations(draft: ManualItemDraft): boolean {
+    if (!isSectionScopedUser.value) return true
+
+    if (draft.teamAllocations.length === 0) {
+      pageError.value = availableTeams.value.length
+        ? 'Select at least one team for this item.'
+        : 'Create a unit team before adding items to your PPMP.'
+      return false
+    }
+
+    const teamIds = draft.teamAllocations.map((allocation) => allocation.teamId)
+    if (new Set(teamIds).size !== teamIds.length) {
+      pageError.value = 'A team cannot be selected more than once for the same item.'
+      return false
+    }
+
+    if (
+      draft.teamAllocations.some(
+        (allocation) =>
+          !availableTeams.value.some((team) => team.teamId === allocation.teamId),
+      )
+    ) {
+      pageError.value = 'Select teams assigned to your unit.'
+      return false
+    }
+
+    if (
+      draft.teamAllocations.some(
+        (allocation) =>
+          !Number.isFinite(Number(allocation.quantity)) ||
+          Number(allocation.quantity) <= 0 ||
+          Math.abs(
+            Number(allocation.quantity) * 100 -
+              Math.round(Number(allocation.quantity) * 100),
+          ) > 0.000001,
+      )
+    ) {
+      pageError.value =
+        'Each team quantity must be positive and have no more than two decimal places.'
+      return false
+    }
+
+    return true
   }
 
   function addManualItem(category: PlanningYearCategoryDto): void {
@@ -507,6 +686,8 @@ export function useCreatePPMPViewModel() {
 
     const draft = getItemDraft(category.categoryId)
     const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/
+
+    if (!validateDraftTeamAllocations(draft)) return
 
     if (!draft.generalDescriptionAndObjective.trim()) {
       pageError.value =
@@ -575,18 +756,28 @@ export function useCreatePPMPViewModel() {
       return
     }
 
-    if (draft.sectionAllocations.length === 0) {
+    if ((draft.pendingAttachments?.length ?? 0) === 0 || !draft.attachedSupportingDocuments.trim()) {
+      pageError.value =
+        'Please attach at least one supporting document file (e.g. Purchase Request, Market Scoping Form).'
+      return
+    }
+
+    if (!isSectionScopedUser.value && draft.sectionAllocations.length === 0) {
       pageError.value = 'Please select at least one department section for this item.'
       return
     }
 
-    const invalidAllocation = draft.sectionAllocations.some(
-      (allocation) =>
-        !Number.isFinite(Number(allocation.quantity)) ||
-        Number(allocation.quantity) <= 0 ||
-        Math.abs(Number(allocation.quantity) * 100 - Math.round(Number(allocation.quantity) * 100)) >
-          0.000001,
-    )
+    const invalidAllocation =
+      !isSectionScopedUser.value &&
+      draft.sectionAllocations.some(
+        (allocation) =>
+          !Number.isFinite(Number(allocation.quantity)) ||
+          Number(allocation.quantity) <= 0 ||
+          Math.abs(
+            Number(allocation.quantity) * 100 -
+              Math.round(Number(allocation.quantity) * 100),
+          ) > 0.000001,
+      )
 
     if (invalidAllocation) {
       pageError.value =
@@ -605,7 +796,8 @@ export function useCreatePPMPViewModel() {
       lineId: nextLineId++,
       catalogItemId: null,
       categoryId: category.categoryId,
-      teamId: null,
+      teamId: draft.teamAllocations[0]?.teamId ?? null,
+      teamAllocations: draft.teamAllocations.map((allocation) => ({ ...allocation })),
 
       // Legacy compatibility properties.
       code: '',
@@ -625,13 +817,12 @@ export function useCreatePPMPViewModel() {
       expectedDeliveryImplementationPeriod: draft.expectedDeliveryImplementationPeriod.trim(),
       sourceOfFunds: draft.sourceOfFunds.trim(),
       attachedSupportingDocuments: draft.attachedSupportingDocuments.trim(),
+      pendingAttachments: [...draft.pendingAttachments],
+      uploadedDocuments: [],
       quantity,
       unitPrice: Number(draft.unitPrice),
 
-      sectionAllocations: draft.sectionAllocations.map((allocation) => ({
-        ...allocation,
-        quantity: Number(allocation.quantity),
-      })),
+      sectionAllocations: draftSectionAllocations(draft),
     }
 
     addFormItem(item)
@@ -650,16 +841,31 @@ export function useCreatePPMPViewModel() {
     pageError.value = ''
   }
 
+  async function removeItemUploadedDocument(item: PPMPItem, documentId: number): Promise<void> {
+    if (isEditMode.value && route.params.id) {
+      await ppmpApiService.deleteDocument(Number(route.params.id), documentId)
+    }
+    item.uploadedDocuments = (item.uploadedDocuments ?? []).filter(
+      (doc) => doc.ppmpDocumentId !== documentId,
+    )
+  }
+
   function updateItemField(
     item: PPMPItem,
     field:
       | 'generalDescriptionAndObjective'
       | 'projectType'
+      | 'teamId'
       | 'unit'
       | 'unitPrice'
       | 'preProcurementConference',
     value: string | number | boolean | null,
   ): void {
+    if (field === 'teamId') {
+      item.teamId = value == null ? null : Number(value)
+      return
+    }
+
     if (field === 'unitPrice') {
       item.unitPrice = Math.max(0, Number(value) || 0)
       return
@@ -698,6 +904,8 @@ export function useCreatePPMPViewModel() {
   }
 
   function addItemSection(item: PPMPItem, event: Event): void {
+    if (isSectionScopedUser.value) return
+
     const select = event.target as HTMLSelectElement
     const sectionId = Number(select.value)
 
@@ -727,6 +935,8 @@ export function useCreatePPMPViewModel() {
   }
 
   function removeItemSection(item: PPMPItem, sectionId: string): void {
+    if (isSectionScopedUser.value) return
+
     item.sectionAllocations = (item.sectionAllocations ?? []).filter(
       (allocation) => allocation.sectionId !== sectionId,
     )
@@ -734,14 +944,63 @@ export function useCreatePPMPViewModel() {
     updateQuantityFromAllocations(item)
   }
 
+  function getItemTeamAllocations(item: PPMPItem): PPMPItemTeamAllocation[] {
+    if (!item.teamAllocations?.length && item.teamId !== null) {
+      item.teamAllocations = [{ teamId: item.teamId, quantity: Number(item.quantity) }]
+    }
+
+    return item.teamAllocations ?? []
+  }
+
+  function addItemTeamAllocation(item: PPMPItem, event: Event): void {
+    if (!isSectionScopedUser.value) return
+
+    const select = event.target as HTMLSelectElement
+    const teamId = Number(select.value)
+    const allocations = getItemTeamAllocations(item)
+
+    if (!teamId || allocations.some((allocation) => allocation.teamId === teamId)) {
+      select.value = ''
+      return
+    }
+
+    if (!availableTeams.value.some((team) => team.teamId === teamId)) return
+
+    allocations.push({ teamId, quantity: 0 })
+    item.teamAllocations = allocations
+    item.teamId = allocations[0]?.teamId ?? null
+    select.value = ''
+  }
+
+  function removeItemTeamAllocation(item: PPMPItem, teamId: number): void {
+    if (!isSectionScopedUser.value) return
+
+    item.teamAllocations = getItemTeamAllocations(item).filter(
+      (allocation) => allocation.teamId !== teamId,
+    )
+    item.teamId = item.teamAllocations[0]?.teamId ?? null
+    updateQuantityFromAllocations(item)
+  }
+
   function updateQuantityFromAllocations(item: PPMPItem): void {
-    const total =
-      item.sectionAllocations?.reduce(
-        (sum, allocation) => sum + Number(allocation.quantity || 0),
-        0,
-      ) ?? 0
+    const total = isSectionScopedUser.value
+      ? getItemTeamAllocations(item).reduce(
+          (sum, allocation) => sum + Number(allocation.quantity || 0),
+          0,
+        )
+      : item.sectionAllocations?.reduce(
+          (sum, allocation) => sum + Number(allocation.quantity || 0),
+          0,
+        ) ?? 0
 
     item.quantity = total
+
+    if (isSectionScopedUser.value && item.sectionAllocations?.length) {
+      item.sectionAllocations = item.sectionAllocations.map((allocation) => ({
+        ...allocation,
+        quantity: total,
+      }))
+    }
   }
 
   function allocationTotal(item: PPMPItem): number {
@@ -819,6 +1078,15 @@ export function useCreatePPMPViewModel() {
         pageError.value = `Item ${index + 1}: ABC per unit must have no more than two decimal places.`
         return false
       }
+
+      if (
+        item.catalogItemId === null &&
+        (item.pendingAttachments?.length ?? 0) + (item.uploadedDocuments?.length ?? 0) === 0
+      ) {
+        pageError.value =
+          `Item ${index + 1}: Please attach at least one supporting document file for Additional Sheet items (e.g. Purchase Request, Market Scoping Form).`
+        return false
+      }
     }
 
     return true
@@ -868,6 +1136,48 @@ export function useCreatePPMPViewModel() {
     for (let index = 0; index < selectedItems.value.length; index++) {
       const item = selectedItems.value[index]!
       const allocations = item.sectionAllocations ?? []
+
+      if (isSectionScopedUser.value) {
+        const teamAllocations = getItemTeamAllocations(item)
+
+        if (teamAllocations.length === 0) {
+          pageError.value = `Item ${index + 1}: Select at least one team.`
+          return false
+        }
+
+        const teamIds = teamAllocations.map((allocation) => allocation.teamId)
+        if (new Set(teamIds).size !== teamIds.length) {
+          pageError.value = `Item ${index + 1}: A team cannot be selected more than once.`
+          return false
+        }
+
+        const invalidTeamAllocation = teamAllocations.some(
+          (allocation) =>
+            !availableTeams.value.some((team) => team.teamId === allocation.teamId) ||
+            !Number.isFinite(Number(allocation.quantity)) ||
+            Number(allocation.quantity) <= 0 ||
+            Math.abs(
+              Number(allocation.quantity) * 100 -
+                Math.round(Number(allocation.quantity) * 100),
+            ) > 0.000001,
+        )
+
+        if (invalidTeamAllocation) {
+          pageError.value =
+            `Item ${index + 1}: Each team must be assigned once with a positive quantity ` +
+            'having no more than two decimal places.'
+          return false
+        }
+
+        const teamQuantity = teamAllocations.reduce(
+          (sum, allocation) => sum + Number(allocation.quantity),
+          0,
+        )
+        if (Math.abs(teamQuantity - Number(item.quantity)) > 0.000001) {
+          pageError.value = `Item ${index + 1}: The total quantity must equal the sum of its team quantities.`
+          return false
+        }
+      }
 
       if (allocations.length === 0) {
         pageError.value = `Item ${index + 1}: Select at least one department section.`
@@ -957,11 +1267,6 @@ export function useCreatePPMPViewModel() {
   }
 
   onMounted(async () => {
-    if (isEditMode.value) {
-      pageError.value = 'Editing an existing Draft through the backend is not available yet.'
-      return
-    }
-
     await loadInitialData()
 
     if (masterDataError.value) return
@@ -992,23 +1297,152 @@ export function useCreatePPMPViewModel() {
       return
     }
 
-    const firstPlanningYear = planningYears.value[0]
+    if (isSectionScopedUser.value) {
+      if (!activeSections.value.some((section) => section.sectionId === authStore.user?.sectionId)) {
+        pageError.value = 'Your assigned sub-unit is not active or could not be found.'
+        return
+      }
 
-    if (!firstPlanningYear) {
+      await loadAvailableTeams()
+    }
+
+    const editDraftId = isEditMode.value ? Number(route.params.id) : 0
+    const sourcePpmpId = editDraftId > 0 ? editDraftId : Number(route.query.fromPpmpId)
+    let sourcePpmp = null
+    if (Number.isInteger(sourcePpmpId) && sourcePpmpId > 0) {
+      try {
+        sourcePpmp = await ppmpApiService.getById(sourcePpmpId)
+        if (isEditMode.value && sourcePpmp.status !== 'Draft') {
+          pageError.value = 'Only Draft PPMPs can be edited here.'
+          return
+        }
+      } catch (error) {
+        pageError.value =
+          error instanceof Error
+            ? error.message
+            : 'Unable to load the selected PPMP record.'
+        if (isEditMode.value) return
+      }
+    }
+
+    const initialPlanningYear =
+      (sourcePpmp
+        ? planningYears.value.find((year) => year.planningYearId === sourcePpmp.planningYearId)
+        : undefined) ?? planningYears.value[0]
+
+    if (!initialPlanningYear) {
       pageError.value = 'There are no open planning years available.'
       return
     }
 
-    selectedPlanningYearId.value = firstPlanningYear.planningYearId
+    selectedPlanningYearId.value = initialPlanningYear.planningYearId
 
-    form.value.planningYear = firstPlanningYear.year
+    form.value.planningYear = initialPlanningYear.year
 
-    await loadCategories(firstPlanningYear.planningYearId)
+    await loadCategories(initialPlanningYear.planningYearId)
 
     if (masterDataError.value) return
 
-    await loadPreferredCategories(firstPlanningYear.planningYearId)
+    await loadPreferredCategories(initialPlanningYear.planningYearId)
+
+    if (sourcePpmp) {
+      applySourcePPMP(sourcePpmp, initialPlanningYear.planningYearId, isEditMode.value)
+    }
   })
+
+  function applySourcePPMP(
+    source: Awaited<ReturnType<typeof ppmpApiService.getById>>,
+    targetPlanningYearId: number,
+    preserveDraftMetadata = false,
+  ): void {
+    if (preserveDraftMetadata) {
+      editingDraftReference.value = source.ppmpReference
+      carriedFromReference.value = null
+      planType.value = source.planType
+      submissionType.value = source.ppmpType
+      isAddendum.value = source.isAddendum ?? false
+    } else {
+      carriedFromReference.value = source.ppmpReference
+      planType.value = 'Final'
+      submissionType.value = 'Supplemental'
+      isAddendum.value = false
+    }
+
+    const fallbackSection = isSectionScopedUser.value
+      ? activeSections.value.find((section) => section.sectionId === authStore.user?.sectionId) ??
+        activeSections.value[0]
+      : activeSections.value[0]
+
+    const validCategoryIds = new Set(planningYearCategories.value.map((cat) => cat.categoryId))
+
+    for (const item of source.items) {
+      if (!validCategoryIds.has(item.categoryId)) continue
+
+      const sectionAllocations =
+        item.sectionAllocations.length > 0
+          ? item.sectionAllocations.map((allocation) => ({
+              sectionId: String(allocation.sectionId),
+              sectionName: allocation.sectionName,
+              quantity: Number(allocation.quantity),
+            }))
+          : fallbackSection
+            ? [
+                {
+                  sectionId: String(fallbackSection.sectionId),
+                  sectionName: fallbackSection.sectionName,
+                  quantity: Number(item.quantity),
+                },
+              ]
+            : []
+
+      const teamAllocations = (item.teamAllocations ?? []).map((allocation) => ({
+        teamId: allocation.teamId,
+        quantity: Number(allocation.quantity),
+      }))
+
+      const description = (item.generalDescriptionAndObjective || item.itemDescription || '').trim()
+      const projectType = normalizePPMPProjectType(item.projectType || item.itemType)
+
+      addFormItem({
+        lineId: nextLineId++,
+        catalogItemId: item.itemId,
+        categoryId: item.categoryId,
+        teamId: teamAllocations[0]?.teamId ?? item.teamId ?? null,
+        teamAllocations,
+        code: item.itemCode,
+        name: description,
+        category: item.categoryName,
+        itemType: projectType,
+        unit: item.unit,
+        specifications: item.specifications ?? '',
+        generalDescriptionAndObjective: description,
+        projectType,
+        preProcurementConference: item.preProcurementConference,
+        recommendedModeOfProcurement: item.recommendedModeOfProcurement,
+        startOfProcurementActivity: item.startOfProcurementActivity,
+        endOfProcurementActivity: item.endOfProcurementActivity,
+        expectedDeliveryImplementationPeriod: item.expectedDeliveryImplementationPeriod,
+        sourceOfFunds: item.sourceOfFunds,
+        attachedSupportingDocuments: item.attachedSupportingDocuments,
+        pendingAttachments: [],
+        uploadedDocuments: (source.documents ?? []).filter(
+          (doc) => doc.ppmpItemId === item.ppmpItemId,
+        ),
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unitPrice),
+        sectionAllocations,
+      })
+    }
+
+    const firstPopulatedCategory = selectedItems.value[0]?.categoryId
+    if (
+      firstPopulatedCategory &&
+      preferredCategories.value.some((cat) => cat.categoryId === firstPopulatedCategory)
+    ) {
+      activeCategoryId.value = firstPopulatedCategory
+      void loadCatalogueItems(targetPlanningYearId, firstPopulatedCategory)
+    }
+  }
 
   async function onPlanningYearChange(): Promise<void> {
     const planningYear = planningYears.value.find(
@@ -1019,6 +1453,7 @@ export function useCreatePPMPViewModel() {
 
     pageError.value = ''
     errors.value = []
+    carriedFromReference.value = null
     form.value.planningYear = planningYear.year
     form.value.items = []
     itemDrafts.value = {}
@@ -1047,6 +1482,8 @@ export function useCreatePPMPViewModel() {
       departmentId,
       planningYearId,
       ppmpType: submissionType.value,
+      planType: planType.value,
+      isAddendum: submissionType.value === 'Supplemental' && isAddendum.value,
       items: selectedItems.value.map((item) => {
         const quantity = allocationTotal(item)
 
@@ -1057,7 +1494,11 @@ export function useCreatePPMPViewModel() {
         return {
           itemId: item.catalogItemId,
           categoryId: item.categoryId,
-          teamId: null,
+          teamId: item.teamId,
+          teamAllocations: getItemTeamAllocations(item).map((allocation) => ({
+            teamId: allocation.teamId,
+            quantity: Number(allocation.quantity),
+          })),
 
           // Legacy backend compatibility fields.
           // The End-User form does not display these separately.
@@ -1093,14 +1534,9 @@ export function useCreatePPMPViewModel() {
     }
   }
 
-  async function savePPMP(shouldSubmit = false): Promise<void> {
+  async function savePPMP(shouldSubmit = false, confirmed = false): Promise<void> {
     errors.value = []
     pageError.value = ''
-
-    if (isEditMode.value) {
-      pageError.value = 'Backend Draft editing is not implemented yet.'
-      return
-    }
 
     if (!selectedPlanningYearId.value) {
       pageError.value = 'Please select a planning year.'
@@ -1111,44 +1547,81 @@ export function useCreatePPMPViewModel() {
     if (!validateAllocations()) return
     if (shouldSubmit && !validateSubmissionFields()) return
 
-    if (
-      shouldSubmit &&
-      !window.confirm(
-        'Are you sure you want to submit this PPMP for Unit Head approval?',
-      )
-    ) {
+    if (shouldSubmit && !confirmed) {
+      showSubmitConfirmModal.value = true
       return
     }
 
+    showSubmitConfirmModal.value = false
     isSaving.value = true
-    let createdPPMPId: number | null = null
+    let targetPPMPId: number | null = isEditMode.value ? Number(route.params.id) : null
 
     try {
       const request = buildCreateRequest()
-      const created = await ppmpApiService.create(request)
-
-      createdPPMPId = created.ppmpId
-
-      if (shouldSubmit) {
-        await ppmpApiService.submit(created.ppmpId)
-
-        window.alert(
-          `PPMP ${created.ppmpReference} was successfully submitted for Unit Head approval.`,
-        )
+      let savedPPMP: PPMPDetailApi
+      if (isEditMode.value && targetPPMPId) {
+        savedPPMP = await ppmpApiService.updateDraft(targetPPMPId, {
+          reason: 'Draft updated',
+          items: request.items.map((item) => ({
+            ppmpItemId: null,
+            ...item,
+          })),
+        })
       } else {
-        window.alert(`PPMP ${created.ppmpReference} was successfully saved as a Draft.`)
+        savedPPMP = await ppmpApiService.create(request)
+        targetPPMPId = savedPPMP.ppmpId
       }
 
-      await navigateToPPMPList()
+      if (targetPPMPId) {
+        for (let index = 0; index < selectedItems.value.length; index++) {
+          const item = selectedItems.value[index]
+          const pending = item?.pendingAttachments ?? []
+          if (pending.length === 0) continue
+
+          const savedItemId = savedPPMP.items[index]?.ppmpItemId ?? null
+          for (const attachment of pending) {
+            await ppmpApiService.uploadDocument(targetPPMPId, {
+              file: attachment.file,
+              documentType: attachment.documentType,
+              ppmpItemId: savedItemId,
+            })
+          }
+          if (item) {
+            item.pendingAttachments = []
+          }
+        }
+      }
+
+      if (shouldSubmit && targetPPMPId) {
+        await ppmpApiService.submit(targetPPMPId)
+      }
+
+      if (targetPPMPId) {
+        await router.push({
+          name: 'ppmp-details',
+          params: { id: targetPPMPId },
+          query: { saved: shouldSubmit ? 'submitted' : 'draft' },
+        })
+      } else {
+        await navigateToPPMPList()
+      }
     } catch (error) {
-      if (createdPPMPId !== null && shouldSubmit) {
-        pageError.value = `The PPMP was created successfully as a Draft (ID: ${createdPPMPId}), but submission failed.`
+      if (targetPPMPId !== null && shouldSubmit && !isEditMode.value) {
+        pageError.value = `The PPMP was created as a Draft (ID: ${targetPPMPId}), but submission failed.`
       } else {
         pageError.value = error instanceof Error ? error.message : 'Unable to save the PPMP.'
       }
     } finally {
       isSaving.value = false
     }
+  }
+
+  function confirmSubmitPPMP(): void {
+    void savePPMP(true, true)
+  }
+
+  function cancelSubmitConfirm(): void {
+    showSubmitConfirmModal.value = false
   }
 
   function formatCurrency(amount: number): string {
@@ -1171,10 +1644,14 @@ export function useCreatePPMPViewModel() {
     activeCategories,
     activeCategory,
     activeCategoryId,
+    availableTeams,
     addCatalogueDraftSection,
+    addCatalogueDraftTeamAllocation,
     addCatalogueItem,
     addDraftSection,
+    addDraftTeamAllocation,
     addItemSection,
+    addItemTeamAllocation,
     addManualItem,
     allocationTotal,
     cancelEditingItem,
@@ -1182,7 +1659,7 @@ export function useCreatePPMPViewModel() {
     catalogueItemsCategoryId,
     catalogueSearch,
     categoryTotal,
-    currentDepartment,
+    currentEndUserUnit,
     departments,
     draftTotalQuantity,
     editingLineId,
@@ -1193,9 +1670,11 @@ export function useCreatePPMPViewModel() {
     form,
     formatCurrency,
     getAvailableSections,
+    getAvailableTeamsForAllocations,
     getCatalogueItemDraft,
     getDescription,
     getItemDraft,
+    getItemTeamAllocations,
     getItemEntryLabel,
     getItemsForCategory,
     getItemsForPrintCategory,
@@ -1203,9 +1682,16 @@ export function useCreatePPMPViewModel() {
     hasLoadedPreferences,
     isAllocationBalanced,
     isLoading,
+    isEditMode,
+    editingDraftReference,
+    showSubmitConfirmModal,
+    confirmSubmitPPMP,
+    cancelSubmitConfirm,
     isLoadingCatalogueItems,
+    loadAvailableTeams,
     isLoadingCategories,
     isSaving,
+    isSectionScopedUser,
     itemEntryMode,
     printCategories,
     printCategoryTotal,
@@ -1214,9 +1700,13 @@ export function useCreatePPMPViewModel() {
     planningYears,
     preferredCategories,
     removeCatalogueDraftSection,
+    removeCatalogueDraftTeamAllocation,
     removeDraftSection,
+    removeDraftTeamAllocation,
     removeItem,
     removeItemSection,
+    removeItemTeamAllocation,
+    removeItemUploadedDocument,
     currentUserName,
     currentUserPosition,
     navigateToPPMPList,
@@ -1229,6 +1719,9 @@ export function useCreatePPMPViewModel() {
     selectedItemsInCategory,
     selectedPlanningYearId,
     submissionType,
+    planType,
+    isAddendum,
+    carriedFromReference,
     startEditingItem,
     toggleAllocationRow,
     updateItemField,

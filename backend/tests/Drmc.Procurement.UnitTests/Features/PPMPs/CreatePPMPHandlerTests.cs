@@ -175,6 +175,114 @@ public sealed class CreatePPMPHandlerTests
         Assert.Null(writer.SavedPPMP);
     }
 
+    [Fact]
+    public async Task Handle_SectionScopedUserCannotAllocateAnotherSubUnit()
+    {
+        var writer = new FakePPMPRepository();
+        var handler = new CreatePPMPHandler(
+            writer,
+            new FakeReferenceRepository(),
+            new FakeReadRepository());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.Handle(
+                new CreatePPMPCommand(
+                    CreateRequest(),
+                    CreatedBy: 99,
+                    DepartmentId: 10,
+                    SectionId: 21)));
+
+        Assert.Equal("Items must be allocated only to your assigned sub-unit.", exception.Message);
+        Assert.Null(writer.SavedPPMP);
+    }
+
+    [Fact]
+    public async Task Handle_SectionScopedUserMustAssignItemsToATeam()
+    {
+        var writer = new FakePPMPRepository();
+        var handler = new CreatePPMPHandler(
+            writer,
+            new FakeReferenceRepository(),
+            new FakeReadRepository());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.Handle(
+                new CreatePPMPCommand(
+                    CreateRequest(),
+                    CreatedBy: 99,
+                    DepartmentId: 10,
+                    SectionId: 20)));
+
+        Assert.Equal("Each item must be assigned to at least one of your unit's teams.", exception.Message);
+        Assert.Null(writer.SavedPPMP);
+    }
+
+    [Fact]
+    public async Task Handle_SectionScopedUserCanSelectAnyTeamInTheirUnit()
+    {
+        var request = CreateRequest();
+        request.Items[0].TeamId = 1002;
+        var writer = new FakePPMPRepository();
+        var handler = new CreatePPMPHandler(
+            writer,
+            new FakeReferenceRepository { ActiveTeamIds = [1002] },
+            new FakeReadRepository
+            {
+                Details = new PPMPDetailDto { PPMPId = 42, Status = "Draft" }
+            });
+
+        await handler.Handle(
+            new CreatePPMPCommand(
+                request,
+                CreatedBy: 99,
+                DepartmentId: 10,
+                SectionId: 20));
+
+        Assert.Equal(1002, Assert.Single(writer.SavedPPMP!.Items).TeamId);
+    }
+
+    [Fact]
+    public async Task Handle_SectionScopedUserCanAllocateOneItemAcrossMultipleTeams()
+    {
+        var request = CreateRequest();
+        request.Items[0].TeamId = 1002;
+        request.Items[0].TeamAllocations =
+        [
+            new PPMPItemTeamAllocationRequest { TeamId = 1002, Quantity = 1 },
+            new PPMPItemTeamAllocationRequest { TeamId = 1003, Quantity = 1 }
+        ];
+        var writer = new FakePPMPRepository();
+        var handler = new CreatePPMPHandler(
+            writer,
+            new FakeReferenceRepository { ActiveTeamIds = [1002, 1003] },
+            new FakeReadRepository
+            {
+                Details = new PPMPDetailDto { PPMPId = 42, Status = "Draft" }
+            });
+
+        await handler.Handle(
+            new CreatePPMPCommand(
+                request,
+                CreatedBy: 99,
+                DepartmentId: 10,
+                SectionId: 20));
+
+        var item = Assert.Single(writer.SavedPPMP!.Items);
+        Assert.Equal(1002, item.TeamId);
+        Assert.Collection(
+            item.TeamAllocations.OrderBy(allocation => allocation.TeamId),
+            allocation =>
+            {
+                Assert.Equal(1002, allocation.TeamId);
+                Assert.Equal(1, allocation.Quantity);
+            },
+            allocation =>
+            {
+                Assert.Equal(1003, allocation.TeamId);
+                Assert.Equal(1, allocation.Quantity);
+            });
+    }
+
     private static CreatePPMPRequest CreateRequest() =>
         new()
         {
@@ -225,6 +333,7 @@ public sealed class CreatePPMPHandlerTests
         public Task<PPMP?> GetForApprovalAsync(
             int ppmpId,
             int departmentId,
+            int? sectionId,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<PPMP?>(null);
 
@@ -286,6 +395,18 @@ public sealed class CreatePPMPHandlerTests
             CancellationToken = cancellationToken;
             return Task.FromResult(Details);
         }
+
+        public Task<PPMPDetailDto?> GetByIdForSectionAsync(
+            int id,
+            int? departmentId,
+            int? sectionId,
+            CancellationToken cancellationToken = default)
+        {
+            RequestedId = id;
+            RequestedDepartmentId = departmentId;
+            CancellationToken = cancellationToken;
+            return Task.FromResult(Details);
+        }
     }
 
     private sealed class FakeReferenceRepository : IPPMPReferenceRepository
@@ -310,6 +431,7 @@ public sealed class CreatePPMPHandlerTests
                 }
             };
         public IReadOnlyCollection<int> ActiveSectionIds { get; init; } = [20];
+        public IReadOnlyCollection<int> ActiveTeamIds { get; init; } = [];
         public int LookupCount { get; private set; }
 
         public Task<Department?> GetActiveDepartmentAsync(
@@ -344,6 +466,12 @@ public sealed class CreatePPMPHandlerTests
 
         public Task<bool> IsActiveProcurementStaffAsync(
             int userId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> HasActiveRoleAsync(
+            int userId,
+            string roleName,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
@@ -392,5 +520,12 @@ public sealed class CreatePPMPHandlerTests
             IReadOnlyCollection<int> teamIds,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyCollection<int>>([]);
+
+        public Task<IReadOnlyCollection<int>> GetActiveTeamIdsForSectionAsync(
+            int departmentId,
+            int sectionId,
+            IReadOnlyCollection<int> teamIds,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<int>>(ActiveTeamIds.Intersect(teamIds).ToArray());
     }
 }

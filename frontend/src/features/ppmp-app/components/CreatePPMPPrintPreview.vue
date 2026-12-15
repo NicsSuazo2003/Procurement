@@ -5,8 +5,10 @@ type PrintPreviewViewModel = Pick<
   CreatePPMPViewModel,
   | 'printCategories'
   | 'printCategoryTotal'
-  | 'currentDepartment'
+  | 'currentEndUserUnit'
   | 'submissionType'
+  | 'planType'
+  | 'isAddendum'
   | 'form'
   | 'formatCurrency'
   | 'getDescription'
@@ -20,8 +22,10 @@ const props = defineProps<{ viewModel: PrintPreviewViewModel }>()
 const {
   printCategories,
   printCategoryTotal,
-  currentDepartment,
+  currentEndUserUnit,
   submissionType,
+  planType,
+  isAddendum,
   form,
   formatCurrency,
   getDescription,
@@ -46,6 +50,19 @@ function formatMonth(month: string): string {
   >
     <!-- TOP HEADER + DOCUMENT CONTROL BOX -->
     <div class="ppmp-header">
+      <div class="flex items-center justify-center gap-2 pt-2">
+        <img
+          src="/images/doh-logo.png"
+          alt="Department of Health logo"
+          class="h-14 w-14 object-contain"
+        />
+        <img
+          src="/images/DRMCLOGO.png"
+          alt="Davao Regional Medical Center logo"
+          class="h-14 w-14 object-contain"
+        />
+      </div>
+
       <div class="ppmp-header__center">
         <div class="ppmp-header__republic">Republic of the Philippines</div>
         <div class="ppmp-header__dept">Department of Health</div>
@@ -60,10 +77,13 @@ function formatMonth(month: string): string {
 
         <div class="ppmp-header__status-row">
           <span class="ppmp-status-option">
-            <span class="ppmp-checkbox">✓</span> INDICATIVE
+            <span class="ppmp-checkbox">{{ planType !== 'Final' ? '✓' : '&nbsp;' }}</span> INDICATIVE
           </span>
           <span class="ppmp-status-option">
-            <span class="ppmp-checkbox">&nbsp;</span> FINAL
+            <span class="ppmp-checkbox">{{ planType === 'Final' ? '✓' : '&nbsp;' }}</span> FINAL
+          </span>
+          <span v-if="isAddendum" class="ppmp-status-option">
+            <span class="ppmp-checkbox">✓</span> ADDENDUM
           </span>
         </div>
       </div>
@@ -106,7 +126,7 @@ function formatMonth(month: string): string {
       <div class="ppmp-meta-row">
         <span class="ppmp-meta-label">End-User or Implementing Unit:</span>
         <span class="ppmp-meta-value ppmp-meta-value--wide">
-          {{ currentDepartment?.departmentName ?? form.department ?? '' }}
+          {{ currentEndUserUnit }}
         </span>
       </div>
     </div>
@@ -297,7 +317,7 @@ function formatMonth(month: string): string {
         <div class="ppmp-signature-role">{{ currentUserPosition }}</div>
         <div class="ppmp-signature-role">
           [{{
-            currentDepartment?.departmentName ?? form.department ?? 'End-User or Implementing Unit'
+            currentEndUserUnit || 'End-User or Implementing Unit'
           }}]
         </div>
         <div class="ppmp-signature-date">Date : _________________</div>

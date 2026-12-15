@@ -24,6 +24,24 @@ public sealed class PPMPQueryHandlerTests
     }
 
     [Fact]
+    public async Task GetPagedPPMPsHandler_ForwardsSectionScope()
+    {
+        var repository = new FakeReadRepository();
+        var handler = new GetPagedPPMPsHandler(repository);
+
+        await handler.Handle(
+            new GetPagedPPMPsQuery(
+                DepartmentId: 7,
+                Page: 1,
+                PageSize: 25,
+                Statuses: null,
+                PlanningYear: 2028,
+                SectionId: 42));
+
+        Assert.Equal(42, repository.SectionId);
+    }
+
+    [Fact]
     public async Task GetPPPMSummaryHandler_ForwardsDepartmentScopeAndCancellation()
     {
         var repository = new FakeReadRepository();
@@ -63,6 +81,7 @@ public sealed class PPMPQueryHandlerTests
         public (int? DepartmentId, int Page, int PageSize, int? PlanningYear) PagedParameters { get; private set; }
         public string[]? Statuses { get; private set; }
         public int? DepartmentId { get; private set; }
+        public int? SectionId { get; private set; }
         public (int Id, int? DepartmentId) DetailParameters { get; private set; }
         public (int Id, int? DepartmentId) HistoryParameters { get; private set; }
         public CancellationToken CancellationToken { get; private set; }
@@ -79,6 +98,25 @@ public sealed class PPMPQueryHandlerTests
             Statuses = statuses;
             CancellationToken = cancellationToken;
             return Task.FromResult(new PagedResult<PPMPDto>());
+        }
+
+        public Task<PagedResult<PPMPDto>> GetPagedForSectionAsync(
+            int? departmentId,
+            int? sectionId,
+            int page,
+            int pageSize,
+            string[]? statuses,
+            int? planningYear,
+            CancellationToken cancellationToken = default)
+        {
+            SectionId = sectionId;
+            return GetPagedAsync(
+                departmentId,
+                page,
+                pageSize,
+                statuses,
+                planningYear,
+                cancellationToken);
         }
 
         public Task<PPPMSummaryDto> GetSummaryAsync(

@@ -2,11 +2,13 @@ using Drmc.Procurement.Application.Common.Messaging;
 using Drmc.Procurement.Application.Features.PlanningYearItems.Commands;
 using Drmc.Procurement.Application.Features.PlanningYearItems.DTO;
 using Drmc.Procurement.Application.Features.PlanningYearItems.Queries;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Drmc.Procurement.WebApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class PlanningYearItemsController(IDispatcher dispatcher) : ControllerBase
 {
@@ -33,6 +35,7 @@ public class PlanningYearItemsController(IDispatcher dispatcher) : ControllerBas
     }
 
     [HttpPost]
+    [Authorize(Roles = "Procurement Staff,System Administrator")]
     public async Task<IActionResult> Assign(AssignPlanningYearItemRequest request)
     {
         try
@@ -51,6 +54,7 @@ public class PlanningYearItemsController(IDispatcher dispatcher) : ControllerBas
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Procurement Staff,System Administrator")]
     public async Task<IActionResult> Update(int id, UpdatePlanningYearItemRequest request)
     {
         try
@@ -66,6 +70,7 @@ public class PlanningYearItemsController(IDispatcher dispatcher) : ControllerBas
     }
 
     [HttpPatch("{id:int}/active-status")]
+    [Authorize(Roles = "Procurement Staff,System Administrator")]
     public async Task<IActionResult> SetActiveStatus(int id, [FromQuery] bool isActive)
     {
         var result = await dispatcher.Send(new SetPlanningYearItemActiveStatusCommand(id, isActive), HttpContext.RequestAborted);

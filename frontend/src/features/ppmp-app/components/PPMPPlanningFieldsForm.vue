@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Lock } from '@lucide/vue'
+import { usePlanningOptions } from '../composables/usePlanningOptions'
 import type { PPMPPlanningFields } from '../models/ppmp.types'
 
 const props = withDefaults(
@@ -8,16 +10,30 @@ const props = withDefaults(
     disabled?: boolean
     /** Set to true for Admin / Procurement Staff configuration or review views */
     allowOverride?: boolean
+    /** Hide supporting documents when rendered with a dedicated selector */
+    hideSupportingDocuments?: boolean
   }>(),
   {
     disabled: false,
     allowOverride: false,
+    hideSupportingDocuments: false,
   },
 )
 
 const emit = defineEmits<{
   'update:modelValue': [value: PPMPPlanningFields]
 }>()
+
+const { procurementModes, fundSources } = usePlanningOptions()
+
+const isDateRangeInvalid = computed(() =>
+  Boolean(
+    props.modelValue.startOfProcurementActivity &&
+      props.modelValue.endOfProcurementActivity &&
+      props.modelValue.endOfProcurementActivity <
+        props.modelValue.startOfProcurementActivity,
+  ),
+)
 
 function updateField<K extends keyof PPMPPlanningFields>(
   field: K,
@@ -52,47 +68,77 @@ function updateField<K extends keyof PPMPPlanningFields>(
         <label class="mb-2 block text-sm font-semibold text-slate-700">
           Recommended Mode of Procurement <span class="text-red-500">*</span>
         </label>
-        <input
+        <select
+          v-if="allowOverride"
           :value="modelValue.recommendedModeOfProcurement"
-          type="text"
-          :list="allowOverride ? 'ppmp-procurement-modes' : undefined"
-          maxlength="150"
-          class="drmc-input"
-          :readonly="!allowOverride"
-          :disabled="disabled || !allowOverride"
+          class="drmc-input bg-white"
+          :disabled="disabled"
           required
-          @input="
+          @change="
             updateField(
               'recommendedModeOfProcurement',
-              ($event.target as HTMLInputElement).value,
+              ($event.target as HTMLSelectElement).value,
             )
           "
+        >
+          <option
+            v-if="
+              modelValue.recommendedModeOfProcurement &&
+              !procurementModes.includes(modelValue.recommendedModeOfProcurement)
+            "
+            :value="modelValue.recommendedModeOfProcurement"
+          >
+            {{ modelValue.recommendedModeOfProcurement }}
+          </option>
+          <option v-for="mode in procurementModes" :key="mode" :value="mode">
+            {{ mode }}
+          </option>
+        </select>
+        <input
+          v-else
+          :value="modelValue.recommendedModeOfProcurement"
+          type="text"
+          maxlength="150"
+          class="drmc-input"
+          readonly
+          disabled
+          required
         />
-        <datalist v-if="allowOverride" id="ppmp-procurement-modes">
-          <option value="Public Bidding" />
-          <option value="Small Value Procurement" />
-          <option value="Direct Acquisition" />
-          <option value="Direct Contracting" />
-          <option value="Agency-to-Agency" />
-          <option value="Negotiated Procurement - Sagip Saka" />
-          <option value="Negotiated Procurement - Direct Retail Purchase of POL" />
-          <option value="Negotiated Procurement - Lease of Real Property and Venue" />
-        </datalist>
       </div>
 
       <div>
         <label class="mb-2 block text-sm font-semibold text-slate-700">
           Source of Funds <span class="text-red-500">*</span>
         </label>
+        <select
+          v-if="allowOverride"
+          :value="modelValue.sourceOfFunds"
+          class="drmc-input bg-white"
+          :disabled="disabled"
+          required
+          @change="
+            updateField('sourceOfFunds', ($event.target as HTMLSelectElement).value)
+          "
+        >
+          <option
+            v-if="modelValue.sourceOfFunds && !fundSources.includes(modelValue.sourceOfFunds)"
+            :value="modelValue.sourceOfFunds"
+          >
+            {{ modelValue.sourceOfFunds }}
+          </option>
+          <option v-for="fund in fundSources" :key="fund" :value="fund">
+            {{ fund }}
+          </option>
+        </select>
         <input
+          v-else
           :value="modelValue.sourceOfFunds"
           type="text"
           maxlength="100"
           class="drmc-input"
-          :readonly="!allowOverride"
-          :disabled="disabled || !allowOverride"
+          readonly
+          disabled
           required
-          @input="updateField('sourceOfFunds', ($event.target as HTMLInputElement).value)"
         />
       </div>
 
@@ -111,6 +157,9 @@ function updateField<K extends keyof PPMPPlanningFields>(
             updateField('startOfProcurementActivity', ($event.target as HTMLInputElement).value)
           "
         />
+        <p v-if="allowOverride" class="mt-1 text-xs text-slate-500">
+          Month when procurement / bidding starts.
+        </p>
       </div>
 
       <div>
@@ -128,6 +177,12 @@ function updateField<K extends keyof PPMPPlanningFields>(
             updateField('endOfProcurementActivity', ($event.target as HTMLInputElement).value)
           "
         />
+        <p v-if="allowOverride && isDateRangeInvalid" class="mt-1 text-xs font-medium text-red-600">
+          End month cannot be earlier than the Start month.
+        </p>
+        <p v-else-if="allowOverride" class="mt-1 text-xs text-slate-500">
+          Month when award / contract is expected to finish.
+        </p>
       </div>
 
       <div>
@@ -149,9 +204,12 @@ function updateField<K extends keyof PPMPPlanningFields>(
             )
           "
         />
+        <p v-if="allowOverride" class="mt-1 text-xs text-slate-500">
+          Example: January 2027 or Q1 2027.
+        </p>
       </div>
 
-      <div>
+      <div v-if="!hideSupportingDocuments">
         <label class="mb-2 block text-sm font-semibold text-slate-700">
           Attached Supporting Documents
         </label>

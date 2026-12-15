@@ -28,6 +28,7 @@ public class AuthService : IAuthService
 
         var user = await _db.Users
             .Include(u => u.Department)
+            .Include(u => u.Section)
             .Include(u => u.UserRoles)
                 .ThenInclude(ur => ur.Role)
             .FirstOrDefaultAsync(u =>
@@ -71,6 +72,8 @@ public class AuthService : IAuthService
             UserId = user.UserId,
             DepartmentId = user.DepartmentId,
             DepartmentName = user.Department?.DepartmentName,
+            SectionId = user.SectionId,
+            SectionName = user.Section?.SectionName,
             EmployeeNumber = user.EmployeeNumber,
             FullName = user.FullName,
             Position = user.Position,

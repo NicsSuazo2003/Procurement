@@ -28,5 +28,20 @@ public class PlanningYearCategoryConfiguration
 
         builder.Property(pc => pc.IsActive)
             .HasDefaultValue(true);
+
+        builder.Property(pc => pc.DefaultModeOfProcurement)
+            .HasMaxLength(150);
+
+        builder.Property(pc => pc.DefaultStartOfProcurementActivity)
+            .HasMaxLength(7);
+
+        builder.Property(pc => pc.DefaultEndOfProcurementActivity)
+            .HasMaxLength(7);
+
+        builder.Property(pc => pc.DefaultExpectedDeliveryImplementationPeriod)
+            .HasMaxLength(100);
+
+        builder.Property(pc => pc.DefaultSourceOfFunds)
+            .HasMaxLength(100);
     }
 }

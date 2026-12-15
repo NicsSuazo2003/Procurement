@@ -11,6 +11,8 @@ export interface AuthUser {
   userId: number
   departmentId: number | null
   departmentName: string | null
+  sectionId?: number | null
+  sectionName?: string | null
   employeeNumber: string
   fullName: string
   position?: string | null

@@ -155,6 +155,7 @@ public sealed class SubmitPPMPHandlerTests
         public Task<PPMP?> GetForApprovalAsync(
             int ppmpId,
             int departmentId,
+            int? sectionId,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<PPMP?>(null);
 

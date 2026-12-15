@@ -2,11 +2,13 @@ using Drmc.Procurement.Application.Common.Messaging;
 using Drmc.Procurement.Application.Features.Items.Commands;
 using Drmc.Procurement.Application.Features.Items.DTO;
 using Drmc.Procurement.Application.Features.Items.Queries;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Drmc.Procurement.WebApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class ItemsController(IDispatcher dispatcher) : ControllerBase
 {
@@ -38,6 +40,7 @@ public class ItemsController(IDispatcher dispatcher) : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Procurement Staff,System Administrator")]
     public async Task<IActionResult> Create([FromBody] CreateItemRequest request)
     {
         try
@@ -56,6 +59,7 @@ public class ItemsController(IDispatcher dispatcher) : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Procurement Staff,System Administrator")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateItemRequest request)
     {
         try
@@ -75,6 +79,7 @@ public class ItemsController(IDispatcher dispatcher) : ControllerBase
     }
 
     [HttpPatch("{id:int}/active-status")]
+    [Authorize(Roles = "Procurement Staff,System Administrator")]
     public async Task<IActionResult> SetActiveStatus(int id, [FromBody] bool isActive)
     {
         var updated = await dispatcher.Send(new SetItemActiveStatusCommand(id, isActive), HttpContext.RequestAborted);

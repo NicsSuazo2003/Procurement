@@ -11,7 +11,7 @@ import {
   Lock,
 } from '@lucide/vue'
 
-import PPMPPlanningFieldsForm from './PPMPPlanningFieldsForm.vue'
+import PPMPConfirmModal from './PPMPConfirmModal.vue'
 import PPMPProjectTypeField from './PPMPProjectTypeField.vue'
 import type { PlanningYearCategoryDto } from '../models/master-data.types'
 import type { CreatePPMPViewModel } from '../viewmodels/useCreatePPMPViewModel'
@@ -19,17 +19,23 @@ import type { CreatePPMPViewModel } from '../viewmodels/useCreatePPMPViewModel'
 type EntryViewModel = Pick<
   CreatePPMPViewModel,
   | 'addCatalogueDraftSection'
+  | 'addCatalogueDraftTeamAllocation'
   | 'addCatalogueItem'
+  | 'availableTeams'
   | 'catalogueItems'
   | 'catalogueSearch'
   | 'draftTotalQuantity'
   | 'filteredCatalogueItems'
   | 'formatCurrency'
   | 'getAvailableSections'
+  | 'getAvailableTeamsForAllocations'
   | 'getCatalogueItemDraft'
+  | 'isSectionScopedUser'
   | 'isLoadingCatalogueItems'
   | 'isSaving'
+  | 'loadAvailableTeams'
   | 'removeCatalogueDraftSection'
+  | 'removeCatalogueDraftTeamAllocation'
   | 'selectCatalogueItem'
 >
 
@@ -42,17 +48,23 @@ const props = defineProps<{
 
 const {
   addCatalogueDraftSection,
+  addCatalogueDraftTeamAllocation,
   addCatalogueItem,
+  availableTeams,
   catalogueItems,
   catalogueSearch,
   draftTotalQuantity,
   filteredCatalogueItems,
   formatCurrency,
   getAvailableSections,
+  getAvailableTeamsForAllocations,
   getCatalogueItemDraft,
+  isSectionScopedUser,
   isLoadingCatalogueItems,
   isSaving,
+  loadAvailableTeams,
   removeCatalogueDraftSection,
+  removeCatalogueDraftTeamAllocation,
   selectCatalogueItem,
 } = props.viewModel
 
@@ -60,19 +72,37 @@ const { activeCategory } = props
 
 const currentStep = ref<1 | 2 | 3>(1)
 
-const steps = [
+const steps = computed(() => [
   { number: 1 as const, title: 'Select Item', subtitle: 'Choose from catalogue' },
   { number: 2 as const, title: 'Project & Schedule', subtitle: 'Details & procurement plan' },
-  { number: 3 as const, title: 'Sub-Unit Quantities', subtitle: 'Allocate & confirm' },
-]
+  {
+    number: 3 as const,
+    title: isSectionScopedUser.value ? 'Team & Quantity' : 'Sub-Unit Quantities',
+    subtitle: isSectionScopedUser.value ? 'Select teams and allocate quantities' : 'Allocate & confirm',
+  },
+])
 
 const currentDraft = computed(() => getCatalogueItemDraft(activeCategory.categoryId))
+const availableTeamsForCurrentDraft = computed(() =>
+  getAvailableTeamsForAllocations(currentDraft.value.teamAllocations),
+)
+const hasValidTeamQuantities = computed(
+  () =>
+    currentDraft.value.teamAllocations.length > 0 &&
+    currentDraft.value.teamAllocations.every(
+      (allocation) => Number(allocation.quantity) > 0,
+    ),
+)
 
 const selectedCatalogueItemMeta = computed(() => {
   const selectedId = currentDraft.value.catalogueItemId
   if (selectedId === null) return null
   return catalogueItems.value.find((item) => item.itemId === selectedId) ?? null
 })
+
+function getTeamName(teamId: number | null): string {
+  return availableTeams.value.find((team) => team.teamId === teamId)?.teamName ?? 'Selected team'
+}
 
 const isStep2Valid = computed(() => {
   const d = currentDraft.value
@@ -90,6 +120,15 @@ const isStep2Valid = computed(() => {
   )
 })
 
+const step2MissingFields = computed<string[]>(() => {
+  const d = currentDraft.value
+  const missing: string[] = []
+  if (!d.generalDescriptionAndObjective.trim()) missing.push('General Description')
+  if (!d.projectType.trim()) missing.push('Project Type')
+  if (d.preProcurementConference === null) missing.push('Pre-Procurement Conference (Yes/No)')
+  return missing
+})
+
 function handleSelectItem(catalogueItem: CatalogueEntryItem): void {
   selectCatalogueItem(activeCategory, catalogueItem)
   currentStep.value = 2
@@ -101,7 +140,10 @@ function goToStep(step: 1 | 2 | 3): void {
   currentStep.value = step
 }
 
+const showAddConfirm = ref(false)
+
 async function handleAddCatalogueItem(): Promise<void> {
+  showAddConfirm.value = false
   await addCatalogueItem(activeCategory)
   if (currentDraft.value.catalogueItemId === null) {
     currentStep.value = 1
@@ -336,14 +378,8 @@ async function handleAddCatalogueItem(): Promise<void> {
         </div>
       </div>
 
-      <PPMPPlanningFieldsForm
-        :model-value="currentDraft"
-        :disabled="isSaving"
-        @update:model-value="Object.assign(currentDraft, $event)"
-      />
-
       <!-- STEP 2 NAVIGATION -->
-      <div class="flex items-center justify-between border-t border-slate-200/80 pt-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5">
         <button
           type="button"
           class="drmc-btn-secondary px-4 py-2.5 text-sm"
@@ -353,15 +389,20 @@ async function handleAddCatalogueItem(): Promise<void> {
           Back: Select Item
         </button>
 
-        <button
-          type="button"
-          :disabled="!isStep2Valid"
-          class="drmc-btn-primary px-5 py-2.5 text-sm"
-          @click="currentStep = 3"
-        >
-          Next: Sub-Unit Quantities
-          <ArrowRight :size="16" />
-        </button>
+        <div class="flex flex-col items-end gap-1.5">
+          <p v-if="step2MissingFields.length > 0" class="text-xs font-medium text-amber-700">
+            Still needed: {{ step2MissingFields.join(', ') }}
+          </p>
+          <button
+            type="button"
+            :disabled="!isStep2Valid"
+            class="drmc-btn-primary px-5 py-2.5 text-sm"
+            @click="currentStep = 3"
+          >
+            Next: {{ isSectionScopedUser ? 'Team & Quantity' : 'Sub-Unit Quantities' }}
+            <ArrowRight :size="16" />
+          </button>
+        </div>
       </div>
     </div>
 
@@ -376,7 +417,9 @@ async function handleAddCatalogueItem(): Promise<void> {
           </p>
         </div>
         <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Quantity</p>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            {{ isSectionScopedUser ? 'Team Quantity' : 'Total Quantity' }}
+          </p>
           <p class="mt-1 text-lg font-extrabold text-slate-900 tabular-nums">
             {{ draftTotalQuantity(currentDraft) }} {{ currentDraft.unit }}
           </p>
@@ -391,7 +434,42 @@ async function handleAddCatalogueItem(): Promise<void> {
         </div>
       </div>
 
-      <div>
+      <div v-if="isSectionScopedUser">
+        <label class="mb-2 block text-sm font-semibold text-slate-700">
+          Teams Requiring This Item <span class="text-red-500">*</span>
+        </label>
+        <select
+          class="drmc-input bg-white"
+          :disabled="isSaving || availableTeamsForCurrentDraft.length === 0"
+          @change="addCatalogueDraftTeamAllocation(activeCategory.categoryId, $event)"
+        >
+          <option value="">
+            {{
+              availableTeamsForCurrentDraft.length
+                ? 'Select a team...'
+                : 'All available teams have been added'
+            }}
+          </option>
+          <option
+            v-for="team in availableTeamsForCurrentDraft"
+            :key="team.teamId"
+            :value="team.teamId"
+          >
+            {{ team.teamCode }} — {{ team.teamName }}
+          </option>
+        </select>
+        <p v-if="availableTeams.length === 0" class="mt-2 text-xs text-amber-700">
+          No teams have been created for your unit yet.
+          <a href="/ppmp/teams" target="_blank" rel="noopener" class="font-semibold underline">
+            Manage your unit teams
+          </a>.
+          <button type="button" class="ml-2 font-semibold underline" @click="loadAvailableTeams">
+            Refresh teams
+          </button>
+        </p>
+      </div>
+
+      <div v-else>
         <label class="mb-2 block text-sm font-semibold text-slate-700">
           Add Sub-Unit Requiring This Item <span class="text-red-500">*</span>
         </label>
@@ -421,13 +499,54 @@ async function handleAddCatalogueItem(): Promise<void> {
       </div>
 
       <div
-        v-if="currentDraft.sectionAllocations.length === 0"
+        v-if="
+          isSectionScopedUser
+            ? currentDraft.teamAllocations.length === 0
+            : currentDraft.sectionAllocations.length === 0
+        "
         class="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-8 text-center"
       >
-        <p class="text-sm font-semibold text-slate-700">No sub-units selected yet.</p>
-        <p class="mt-1 text-xs text-slate-500">
-          Choose a sub-unit from the dropdown above and enter its requested quantity.
+        <p class="text-sm font-semibold text-slate-700">
+          {{ isSectionScopedUser ? 'No teams selected yet.' : 'No sub-units selected yet.' }}
         </p>
+        <p class="mt-1 text-xs text-slate-500">
+          Choose {{ isSectionScopedUser ? 'a team' : 'a sub-unit' }} from the dropdown above and
+          enter its requested quantity.
+        </p>
+      </div>
+
+      <div v-else-if="isSectionScopedUser" class="space-y-3">
+        <div
+          v-for="allocation in currentDraft.teamAllocations"
+          :key="allocation.teamId"
+          class="grid grid-cols-1 items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:grid-cols-[1fr_180px_auto]"
+        >
+          <p class="self-center text-sm font-semibold text-slate-800">
+            {{ getTeamName(allocation.teamId) }}
+          </p>
+          <div>
+            <label class="mb-1.5 block text-xs font-semibold text-slate-500">
+              Quantity for this team ({{ currentDraft.unit }})
+            </label>
+            <input
+              v-model.number="allocation.quantity"
+              type="number"
+              min="0.01"
+              step="0.01"
+              class="drmc-input text-center text-base font-bold tabular-nums"
+              :disabled="isSaving"
+            />
+          </div>
+          <button
+            type="button"
+            class="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 sm:text-sm"
+            :disabled="isSaving"
+            @click="removeCatalogueDraftTeamAllocation(activeCategory.categoryId, allocation.teamId)"
+          >
+            <Trash2 :size="15" />
+            Remove
+          </button>
+        </div>
       </div>
 
       <div v-else class="space-y-3">
@@ -453,6 +572,7 @@ async function handleAddCatalogueItem(): Promise<void> {
             />
           </div>
           <button
+            v-if="!isSectionScopedUser"
             type="button"
             class="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 sm:text-sm"
             :disabled="isSaving"
@@ -476,16 +596,66 @@ async function handleAddCatalogueItem(): Promise<void> {
           Back: Project & Schedule
         </button>
 
-        <button
-          type="button"
-          :disabled="isSaving || draftTotalQuantity(currentDraft) <= 0"
-          class="drmc-btn-primary px-6 py-2.5 text-sm"
-          @click="handleAddCatalogueItem"
-        >
-          <Plus :size="17" />
-          {{ isSaving ? 'Adding...' : 'Add Item to PPMP' }}
-        </button>
+        <div class="flex flex-col items-end gap-1.5">
+          <p
+            v-if="
+              draftTotalQuantity(currentDraft) <= 0 ||
+              (isSectionScopedUser && !hasValidTeamQuantities)
+            "
+            class="text-xs font-medium text-amber-700"
+          >
+            Select at least one {{ isSectionScopedUser ? 'team' : 'sub-unit' }} above and enter a quantity greater than 0.
+          </p>
+          <button
+            type="button"
+            :disabled="
+              isSaving ||
+              draftTotalQuantity(currentDraft) <= 0 ||
+              (isSectionScopedUser && !hasValidTeamQuantities)
+            "
+            class="drmc-btn-primary px-6 py-2.5 text-sm"
+            @click="showAddConfirm = true"
+          >
+            <Plus :size="17" />
+            {{ isSaving ? 'Adding...' : 'Add Item to PPMP' }}
+          </button>
+        </div>
       </div>
     </div>
+
+    <PPMPConfirmModal
+      :open="showAddConfirm"
+      title="Confirm Add Procurement Item"
+      description="Please review the item details before adding it to your PPMP."
+      :confirm-label="isSaving ? 'Adding...' : 'Confirm & Add Item'"
+      :busy="isSaving"
+      @cancel="showAddConfirm = false"
+      @confirm="handleAddCatalogueItem"
+    >
+      <template #details>
+        <div class="space-y-1.5">
+          <p><span class="font-semibold text-slate-900">Item:</span> {{ currentDraft.generalDescriptionAndObjective }}</p>
+          <p><span class="font-semibold text-slate-900">Quantity:</span> {{ draftTotalQuantity(currentDraft) }} {{ currentDraft.unit }}</p>
+          <p><span class="font-semibold text-slate-900">Estimated Budget:</span> {{ formatCurrency(draftTotalQuantity(currentDraft) * currentDraft.unitPrice) }}</p>
+          <div>
+            <p class="font-semibold text-slate-900">
+              {{ isSectionScopedUser ? 'Teams:' : 'Sub-Units:' }}
+            </p>
+            <ul class="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+              <template v-if="isSectionScopedUser">
+                <li v-for="alloc in currentDraft.teamAllocations" :key="alloc.teamId">
+                  {{ getTeamName(alloc.teamId) }} — {{ alloc.quantity }} {{ currentDraft.unit }}
+                </li>
+              </template>
+              <template v-else>
+                <li v-for="alloc in currentDraft.sectionAllocations" :key="alloc.sectionId">
+                  {{ alloc.sectionName }} — {{ alloc.quantity }} {{ currentDraft.unit }}
+                </li>
+              </template>
+            </ul>
+          </div>
+        </div>
+      </template>
+    </PPMPConfirmModal>
   </div>
 </template>

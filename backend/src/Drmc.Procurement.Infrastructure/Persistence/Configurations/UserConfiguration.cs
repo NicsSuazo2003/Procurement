@@ -42,6 +42,11 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasForeignKey(u => u.DepartmentId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(u => u.Section)
+            .WithMany()
+            .HasForeignKey(u => u.SectionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
          builder.Property(u => u.PasswordHash)
             .HasMaxLength(500)
             .IsRequired(false);

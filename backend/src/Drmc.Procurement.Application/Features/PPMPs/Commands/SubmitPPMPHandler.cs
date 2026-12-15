@@ -7,6 +7,7 @@ namespace Drmc.Procurement.Application.Features.PPMPs.Commands;
 
 public sealed class SubmitPPMPHandler(
     IPPMPRepository ppmpRepository,
+    IPPMPReferenceRepository referenceRepository,
     IPPMPReadRepository readRepository)
     : IRequestHandler<SubmitPPMPCommand, PPMPDetailDto>
 {
@@ -26,10 +27,36 @@ public sealed class SubmitPPMPHandler(
                 $"PPMP with ID {command.Id} was not found.");
         }
 
+        if (command.SectionId.HasValue)
+        {
+            var allocatedSectionIds = ppmp.Items
+                .SelectMany(item => item.SectionAllocations)
+                .Select(allocation => allocation.SectionId)
+                .Distinct()
+                .ToArray();
+
+            if (allocatedSectionIds.Length != 1 ||
+                allocatedSectionIds[0] != command.SectionId.Value)
+            {
+                throw new InvalidOperationException(
+                    "This PPMP is not allocated exclusively to your assigned sub-unit.");
+            }
+        }
+
         if (ppmp.Status != "Draft")
         {
             throw new InvalidOperationException(
                 "Only Draft PPMPs can be submitted.");
+        }
+
+        var planningYear = await referenceRepository.GetPlanningYearAsync(
+            ppmp.PlanningYearId,
+            cancellationToken);
+        if (planningYear == null ||
+            !string.Equals(planningYear.Status, "Open", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "This planning year is closed for PPMP submissions.");
         }
 
         if (ppmp.Items.Count == 0)
@@ -93,9 +120,10 @@ public sealed class SubmitPPMPHandler(
 
         await ppmpRepository.SaveChangesAsync(cancellationToken);
 
-        var submittedPPMP = await readRepository.GetByIdAsync(
+        var submittedPPMP = await readRepository.GetByIdForSectionAsync(
             command.Id,
             command.DepartmentId,
+            command.SectionId,
             cancellationToken);
         if (submittedPPMP == null)
         {

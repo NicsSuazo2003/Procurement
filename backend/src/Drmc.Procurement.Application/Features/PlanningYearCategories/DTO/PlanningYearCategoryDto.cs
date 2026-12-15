@@ -9,4 +9,18 @@ public class PlanningYearCategoryDto
     public string CategoryCode { get; set; } = string.Empty;
     public string CategoryName { get; set; } = string.Empty;
     public bool IsActive { get; set; }
+    public string? DefaultModeOfProcurement { get; set; }
+    public string? DefaultStartOfProcurementActivity { get; set; }
+    public string? DefaultEndOfProcurementActivity { get; set; }
+    public string? DefaultExpectedDeliveryImplementationPeriod { get; set; }
+    public string? DefaultSourceOfFunds { get; set; }
+}
+
+public sealed class UpdatePlanningYearCategoryDefaultsRequest
+{
+    public string? DefaultModeOfProcurement { get; set; }
+    public string? DefaultStartOfProcurementActivity { get; set; }
+    public string? DefaultEndOfProcurementActivity { get; set; }
+    public string? DefaultExpectedDeliveryImplementationPeriod { get; set; }
+    public string? DefaultSourceOfFunds { get; set; }
 }

@@ -13,6 +13,8 @@ public class UpdatePPMPItemRequest
     [Range(1, int.MaxValue)]
     public int CategoryId { get; set; }
 
+    public int? TeamId { get; set; }
+
     // Optional internal/catalogue information
     [StringLength(100)]
     public string ItemCode { get; set; } = string.Empty;
@@ -68,5 +70,8 @@ public class UpdatePPMPItemRequest
     public decimal UnitPrice { get; set; }
 
     public List<UpdatePPMPSectionAllocationRequest> SectionAllocations { get; set; }
+        = new();
+
+    public List<PPMPItemTeamAllocationRequest> TeamAllocations { get; set; }
         = new();
 }

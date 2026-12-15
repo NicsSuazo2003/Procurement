@@ -68,4 +68,7 @@ public class CreatePPMPItemRequest
 
     public List<CreatePPMPSectionAllocationRequest> SectionAllocations { get; set; }
         = new();
+
+    public List<PPMPItemTeamAllocationRequest> TeamAllocations { get; set; }
+        = new();
 }

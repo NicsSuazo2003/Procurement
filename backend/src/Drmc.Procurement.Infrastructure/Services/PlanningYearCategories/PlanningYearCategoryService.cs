@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Drmc.Procurement.Application.Features.PlanningYearCategories.DTO;
 using Drmc.Procurement.Application.Features.PlanningYearCategories.Interfaces;
 using Drmc.Procurement.Domain.Entities.Planning;
@@ -71,6 +72,42 @@ public class PlanningYearCategoryService : IPlanningYearCategoryService
         return (await GetByIdAsync(assignment.PlanningYearCategoryId))!;
     }
 
+    public async Task<PlanningYearCategoryDto?> UpdateDefaultsAsync(
+        int id,
+        UpdatePlanningYearCategoryDefaultsRequest request)
+    {
+        var assignment = await _context.PlanningYearCategories
+            .FirstOrDefaultAsync(x => x.PlanningYearCategoryId == id);
+
+        if (assignment is null)
+            return null;
+
+        static string? Normalize(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        var startMonth = Normalize(request.DefaultStartOfProcurementActivity);
+        var endMonth = Normalize(request.DefaultEndOfProcurementActivity);
+
+        if (startMonth is not null && !Regex.IsMatch(startMonth, @"^\d{4}-(0[1-9]|1[0-2])$"))
+            throw new InvalidOperationException("Start of procurement activity must be in YYYY-MM format.");
+
+        if (endMonth is not null && !Regex.IsMatch(endMonth, @"^\d{4}-(0[1-9]|1[0-2])$"))
+            throw new InvalidOperationException("End of procurement activity must be in YYYY-MM format.");
+
+        if (startMonth is not null && endMonth is not null && string.CompareOrdinal(endMonth, startMonth) < 0)
+            throw new InvalidOperationException("End of procurement activity cannot be earlier than start of procurement activity.");
+
+        assignment.DefaultModeOfProcurement = Normalize(request.DefaultModeOfProcurement);
+        assignment.DefaultStartOfProcurementActivity = startMonth;
+        assignment.DefaultEndOfProcurementActivity = endMonth;
+        assignment.DefaultExpectedDeliveryImplementationPeriod = Normalize(request.DefaultExpectedDeliveryImplementationPeriod);
+        assignment.DefaultSourceOfFunds = Normalize(request.DefaultSourceOfFunds);
+
+        await _context.SaveChangesAsync();
+
+        return await GetByIdAsync(id);
+    }
+
     public async Task<bool> SetActiveStatusAsync(int id, bool isActive)
     {
         var assignment = await _context.PlanningYearCategories
@@ -98,7 +135,12 @@ public class PlanningYearCategoryService : IPlanningYearCategoryService
                 CategoryId = x.CategoryId,
                 CategoryCode = x.Category.CategoryCode,
                 CategoryName = x.Category.CategoryName,
-                IsActive = x.IsActive
+                IsActive = x.IsActive,
+                DefaultModeOfProcurement = x.DefaultModeOfProcurement,
+                DefaultStartOfProcurementActivity = x.DefaultStartOfProcurementActivity,
+                DefaultEndOfProcurementActivity = x.DefaultEndOfProcurementActivity,
+                DefaultExpectedDeliveryImplementationPeriod = x.DefaultExpectedDeliveryImplementationPeriod,
+                DefaultSourceOfFunds = x.DefaultSourceOfFunds
             });
     }
 }

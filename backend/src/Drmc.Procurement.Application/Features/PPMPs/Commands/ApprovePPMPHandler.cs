@@ -18,6 +18,7 @@ public sealed class ApprovePPMPHandler(
         var ppmp = await ppmpRepository.GetForApprovalAsync(
             command.Id,
             command.DepartmentId,
+            command.SectionId,
             cancellationToken);
 
         if (ppmp == null)
@@ -41,7 +42,8 @@ public sealed class ApprovePPMPHandler(
                 "The selected approver does not exist or is inactive.");
         }
 
-        if (approver.DepartmentId != ppmp.DepartmentId)
+        if (approver.DepartmentId != ppmp.DepartmentId ||
+            (command.SectionId.HasValue && approver.SectionId != command.SectionId.Value))
         {
             throw new InvalidOperationException(
                 "The approver does not belong to the PPMP unit.");
@@ -63,9 +65,10 @@ public sealed class ApprovePPMPHandler(
 
         await ppmpRepository.SaveChangesAsync(cancellationToken);
 
-        var approvedPPMP = await readRepository.GetByIdAsync(
+        var approvedPPMP = await readRepository.GetByIdForSectionAsync(
             command.Id,
             command.DepartmentId,
+            command.SectionId,
             cancellationToken);
         if (approvedPPMP == null)
         {

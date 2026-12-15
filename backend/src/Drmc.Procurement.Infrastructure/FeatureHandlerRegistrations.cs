@@ -70,6 +70,7 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<GetPlanningYearCategoriesByPlanningYearQuery, List<PlanningYearCategoryDto>>, GetPlanningYearCategoriesByPlanningYearHandler>();
         services.AddScoped<IRequestHandler<GetPlanningYearCategoryByIdQuery, PlanningYearCategoryDto?>, GetPlanningYearCategoryByIdHandler>();
         services.AddScoped<IRequestHandler<AssignPlanningYearCategoryCommand, PlanningYearCategoryDto>, AssignPlanningYearCategoryHandler>();
+        services.AddScoped<IRequestHandler<UpdatePlanningYearCategoryDefaultsCommand, PlanningYearCategoryDto?>, UpdatePlanningYearCategoryDefaultsHandler>();
         services.AddScoped<IRequestHandler<SetPlanningYearCategoryActiveStatusCommand, bool>, SetPlanningYearCategoryActiveStatusHandler>();
 
         services.AddScoped<IRequestHandler<GetAllPlanningYearItemsQuery, List<PlanningYearItemDto>>, GetAllPlanningYearItemsHandler>();
@@ -117,8 +118,14 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<GenerateAPPCommand, GenerateAPPResultDto>, GenerateAPPHandler>();
         services.AddScoped<IRequestHandler<AddReviewedPPMPsCommand, GenerateAPPResultDto>, AddReviewedPPMPsHandler>();
         services.AddScoped<IRequestHandler<PrepareAPPCommand, APPDetailDto>, PrepareAPPHandler>();
+        services.AddScoped<IRequestHandler<RecommendAPPByCAOCommand, APPDetailDto>, RecommendAPPByCAOHandler>();
         services.AddScoped<IRequestHandler<RecommendAPPCommand, APPDetailDto>, RecommendAPPHandler>();
         services.AddScoped<IRequestHandler<ApproveAPPCommand, APPDetailDto>, ApproveAPPHandler>();
+        services.AddScoped<IRequestHandler<ReviseAPPCommand, APPDetailDto>, ReviseAPPHandler>();
+        services.AddScoped<IRequestHandler<DistributeAPPCommand, APPDetailDto>, DistributeAPPHandler>();
+        services.AddScoped<IRequestHandler<AcknowledgeAPPDistributionCommand, APPDetailDto>, AcknowledgeAPPDistributionHandler>();
+        services.AddScoped<IRequestHandler<RecordAPPPostingCommand, APPDetailDto>, RecordAPPPostingHandler>();
+        services.AddScoped<IRequestHandler<UpdateAPPItemCommand, APPDetailDto>, UpdateAPPItemHandler>();
         services.AddScoped<IRequestHandler<AuthenticateUserQuery, UserDto?>, AuthenticateUserHandler>();
 
         services.AddScoped<IRequestHandler<GetPagedPPMPsQuery, PagedResult<PPMPDto>>, GetPagedPPMPsHandler>();
@@ -128,9 +135,11 @@ public static class FeatureHandlerRegistrations
         services.AddScoped<IRequestHandler<CreatePPMPCommand, PPMPDetailDto>, CreatePPMPHandler>();
         services.AddScoped<IRequestHandler<SubmitPPMPCommand, PPMPDetailDto>, SubmitPPMPHandler>();
         services.AddScoped<IRequestHandler<ApprovePPMPCommand, PPMPDetailDto>, ApprovePPMPHandler>();
+        services.AddScoped<IRequestHandler<ReturnPPMPForRevisionCommand, PPMPDetailDto>, ReturnPPMPForRevisionHandler>();
         services.AddScoped<IRequestHandler<StartPPMPReviewCommand, PPMPDetailDto>, StartPPMPReviewHandler>();
         services.AddScoped<IRequestHandler<CompletePPMPReviewCommand, PPMPDetailDto>, CompletePPMPReviewHandler>();
         services.AddScoped<IRequestHandler<UpdatePPMPCommand, PPMPDetailDto>, UpdatePPMPHandler>();
+        services.AddScoped<IRequestHandler<ReconcilePPMPWithPBDCCommand, PPMPDetailDto>, ReconcilePPMPWithPBDCHandler>();
 
         return services;
     }

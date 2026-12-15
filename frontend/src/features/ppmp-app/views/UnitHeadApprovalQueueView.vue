@@ -32,7 +32,7 @@ const filteredRecords = computed(() => {
   return records.value.filter(
     record =>
       record.ppmpReference.toLowerCase().includes(query) ||
-      record.departmentName.toLowerCase().includes(query),
+      (record.endUserUnitName || record.departmentName).toLowerCase().includes(query),
   )
 })
 
@@ -244,7 +244,7 @@ onMounted(() => {
               </td>
 
               <td class="whitespace-nowrap px-5 py-4 font-medium text-slate-800">
-                {{ record.departmentName }}
+                {{ record.endUserUnitName || record.departmentName }}
               </td>
 
               <td class="whitespace-nowrap px-5 py-4 text-slate-600 tabular-nums">

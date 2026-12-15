@@ -5,6 +5,7 @@ namespace Drmc.Procurement.Application.Features.Users.DTO;
 public class CreateUserRequest
 {
     public int? DepartmentId { get; set; }
+    public int? SectionId { get; set; }
 
     [Required]
     [StringLength(30)]

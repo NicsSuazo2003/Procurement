@@ -5,7 +5,10 @@ import type {
   DepartmentDto,
   DepartmentSectionDto,
   PlanningYearDto,
+  PlanningOptionDto,
+  PlanningOptionType,
   PlanningYearCategoryDto,
+  UpdatePlanningYearCategoryDefaultsRequest,
   ItemDto,
   ProcurementCategoryDto,
   PlanningYearItemDto,
@@ -33,6 +36,60 @@ export const masterDataApiService = {
     return apiRequest<PlanningYearDto[]>('/PlanningYears')
   },
 
+  createPlanningYear(year: number): Promise<PlanningYearDto> {
+    return apiRequest<PlanningYearDto>('/PlanningYears', {
+      method: 'POST',
+      body: JSON.stringify({ year }),
+    })
+  },
+
+  updatePlanningYearStatus(
+    id: number,
+    status: 'Open' | 'Closed',
+  ): Promise<void> {
+    return apiRequest<void>(`/PlanningYears/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(status),
+    })
+  },
+
+  getPlanningOptions(
+    optionType?: PlanningOptionType,
+  ): Promise<PlanningOptionDto[]> {
+    const query = optionType ? `?optionType=${encodeURIComponent(optionType)}` : ''
+    return apiRequest<PlanningOptionDto[]>(`/PlanningOptions${query}`)
+  },
+
+  createPlanningOption(
+    optionType: PlanningOptionType,
+    value: string,
+  ): Promise<PlanningOptionDto> {
+    return apiRequest<PlanningOptionDto>('/PlanningOptions', {
+      method: 'POST',
+      body: JSON.stringify({ optionType, value }),
+    })
+  },
+
+  updatePlanningOption(
+    id: number,
+    value: string,
+  ): Promise<PlanningOptionDto> {
+    return apiRequest<PlanningOptionDto>(`/PlanningOptions/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ value }),
+    })
+  },
+
+  setPlanningOptionActiveStatus(
+    id: number,
+    isActive: boolean,
+  ): Promise<void> {
+    return apiRequest<void>(`/PlanningOptions/${id}/active-status`, {
+      method: 'PATCH',
+      body: JSON.stringify(isActive),
+    })
+  },
+
   getProcurementCategories(): Promise<ProcurementCategoryDto[]> {
     return apiRequest<ProcurementCategoryDto[]>('/ProcurementCategories')
   },
@@ -42,6 +99,39 @@ export const masterDataApiService = {
   ): Promise<PlanningYearCategoryDto[]> {
     return apiRequest<PlanningYearCategoryDto[]>(
       `/PlanningYearCategories/planning-year/${planningYearId}`,
+    )
+  },
+
+  assignPlanningYearCategory(
+    planningYearId: number,
+    categoryId: number,
+  ): Promise<PlanningYearCategoryDto> {
+    return apiRequest<PlanningYearCategoryDto>('/PlanningYearCategories', {
+      method: 'POST',
+      body: JSON.stringify({ planningYearId, categoryId }),
+    })
+  },
+
+  setPlanningYearCategoryActiveStatus(
+    id: number,
+    isActive: boolean,
+  ): Promise<void> {
+    return apiRequest<void>(`/PlanningYearCategories/${id}/active-status`, {
+      method: 'PATCH',
+      body: JSON.stringify(isActive),
+    })
+  },
+
+  updatePlanningYearCategoryDefaults(
+    id: number,
+    request: UpdatePlanningYearCategoryDefaultsRequest,
+  ): Promise<PlanningYearCategoryDto> {
+    return apiRequest<PlanningYearCategoryDto>(
+      `/PlanningYearCategories/${id}/defaults`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(request),
+      },
     )
   },
 

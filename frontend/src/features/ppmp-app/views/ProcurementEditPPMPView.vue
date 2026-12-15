@@ -14,10 +14,14 @@ import {
   Check,
   Package,
   X,
+  Layers,
 } from '@lucide/vue'
 
 import { apiRequest } from '@/services/api'
 import { ppmpApiService } from '../services/ppmpApiService'
+import { usePlanningOptions } from '../composables/usePlanningOptions'
+import PPMPConfirmModal from '../components/PPMPConfirmModal.vue'
+import PPMPPlanningFieldsForm from '../components/PPMPPlanningFieldsForm.vue'
 import PPMPProjectTypeField from '../components/PPMPProjectTypeField.vue'
 import {
   getPPMPTemplateDefaults,
@@ -47,6 +51,7 @@ const router = useRouter()
 const route = useRoute()
 
 const ppmpId = computed(() => Number(route.params.id))
+const isEndUserRevision = computed(() => route.name === 'ppmp-revise')
 
 const ppmp = ref<PPMPDetailApi | null>(null)
 const items = ref<EditableItem[]>([])
@@ -60,7 +65,7 @@ const showCatalogModal = ref(false)
 const catalogSearch = ref('')
 const selectedCategoryFilter = ref<number | 'ALL'>('ALL')
 
-const procurementReason = ref('')
+const changeReason = ref('')
 
 // Per-item modal state
 const editingItem = ref<EditableItem | null>(null)
@@ -70,43 +75,103 @@ const modalErrorMessage = ref('')
 // Save confirmation modal state
 const showSaveConfirmModal = ref(false)
 
+// Bulk update by category modal state (Procurement review)
+const showBulkCategoryModal = ref(false)
+const showBulkCategoryConfirm = ref(false)
+const bulkTargetCategoryId = ref<number | 'ALL'>('ALL')
+const bulkCategoryFields = ref({
+  recommendedModeOfProcurement: 'Public Bidding',
+  startOfProcurementActivity: '',
+  endOfProcurementActivity: '',
+  expectedDeliveryImplementationPeriod: '',
+  sourceOfFunds: 'GAA',
+  attachedSupportingDocuments: '',
+})
+
+const presentCategoriesInPPMP = computed(() => {
+  const map = new Map<number, { categoryId: number; categoryName: string; count: number }>()
+  for (const item of items.value) {
+    const existing = map.get(item.categoryId)
+    if (existing) {
+      existing.count += 1
+    } else {
+      map.set(item.categoryId, {
+        categoryId: item.categoryId,
+        categoryName: item.categoryName,
+        count: 1,
+      })
+    }
+  }
+  return Array.from(map.values())
+})
+
+const bulkAffectedCount = computed(() =>
+  bulkTargetCategoryId.value === 'ALL'
+    ? items.value.length
+    : items.value.filter((i) => i.categoryId === bulkTargetCategoryId.value).length,
+)
+
+function openBulkCategoryModal(): void {
+  const firstCat = presentCategoriesInPPMP.value[0]
+  bulkTargetCategoryId.value = firstCat ? firstCat.categoryId : 'ALL'
+  syncBulkFieldsFromCategory(bulkTargetCategoryId.value)
+  showBulkCategoryModal.value = true
+}
+
+function syncBulkFieldsFromCategory(catId: number | 'ALL'): void {
+  const assigned =
+    catId === 'ALL'
+      ? planningYearCategories.value[0]
+      : planningYearCategories.value.find((c) => c.categoryId === catId)
+  const catName =
+    assigned?.categoryName ??
+    presentCategoriesInPPMP.value.find((c) => c.categoryId === catId)?.categoryName ??
+    ''
+  bulkCategoryFields.value = getPPMPTemplateDefaults(catName, undefined, assigned)
+}
+
+function applyBulkCategoryUpdate(): void {
+  showBulkCategoryConfirm.value = false
+  showBulkCategoryModal.value = false
+
+  let updated = 0
+  items.value = items.value.map((item) => {
+    if (
+      bulkTargetCategoryId.value !== 'ALL' &&
+      item.categoryId !== bulkTargetCategoryId.value
+    ) {
+      return item
+    }
+    updated += 1
+    return {
+      ...item,
+      recommendedModeOfProcurement:
+        bulkCategoryFields.value.recommendedModeOfProcurement.trim() ||
+        item.recommendedModeOfProcurement,
+      startOfProcurementActivity:
+        bulkCategoryFields.value.startOfProcurementActivity ||
+        item.startOfProcurementActivity,
+      endOfProcurementActivity:
+        bulkCategoryFields.value.endOfProcurementActivity ||
+        item.endOfProcurementActivity,
+      expectedDeliveryImplementationPeriod:
+        bulkCategoryFields.value.expectedDeliveryImplementationPeriod.trim() ||
+        item.expectedDeliveryImplementationPeriod,
+      sourceOfFunds:
+        bulkCategoryFields.value.sourceOfFunds.trim() || item.sourceOfFunds,
+    }
+  })
+
+  successMessage.value = `Updated Mode, Source of Funds, and Schedule on ${updated} item(s). Click Save Changes when done.`
+}
+
 const errorMessage = ref('')
 const successMessage = ref('')
 
 const isLoading = ref(true)
 const isSaving = ref(false)
 
-const procurementModes = [
-  'Competitive Bidding',
-  'Limited Source Bidding',
-  'Direct Contracting',
-  'Repeat Order',
-  'Shopping (Sec. 52.1.a)',
-  'Shopping (Sec. 52.1.b)',
-  'NP - Two Failed Biddings (Sec. 53.1)',
-  'NP - Emergency Cases (Sec. 53.2)',
-  'NP - Take-Over of Contracts (Sec. 53.3)',
-  'NP - Adjacent or Contiguous (Sec. 53.4)',
-  'NP - Agency-to-Agency (Sec. 53.5)',
-  'NP - Scientific, Scholarly or Artistic Work (Sec. 53.6)',
-  'NP - Highly Technical Consultants (Sec. 53.7)',
-  'NP - Defense Cooperation Agreement (Sec. 53.8)',
-  'NP - Small Value Procurement (Sec. 53.9)',
-  'NP - Lease of Real Property and Venue (Sec. 53.10)',
-  'NP - NGO Participation (Sec. 53.11)',
-  'NP - Community Participation (Sec. 53.12)',
-  "NP - UN Agencies, Int'l Organizations (Sec. 53.13)",
-  'Direct Retail Purchase of POL and Airline Tickets (Sec. 53.14)',
-]
-
-const fundSources = [
-  'GAA',
-  'Hospital Income / Retained Earnings',
-  'Trust Fund',
-  'Special Purpose Fund',
-  'SAA / Sub-Allotment',
-  'Others',
-]
+const { procurementModes, fundSources } = usePlanningOptions()
 
 const totalEstimatedBudget = computed(() =>
   items.value.reduce((total, item) => {
@@ -130,7 +195,11 @@ const budgetDifference = computed(() => {
 
 const itemCount = computed(() => items.value.length)
 
-const canEdit = computed(() => ppmp.value?.status === 'Under Review')
+const canEdit = computed(() =>
+  isEndUserRevision.value
+    ? ppmp.value?.status === 'Returned by Unit Head' || ppmp.value?.status === 'Returned by PBDC'
+    : ppmp.value?.status === 'Under Review' || ppmp.value?.status === 'Returned by PBDC',
+)
 
 const addedItemIds = computed(
   () =>
@@ -179,6 +248,7 @@ function cloneEditableItem(item: EditableItem): EditableItem {
   return {
     ...item,
     allocations: item.allocations.map((allocation) => ({ ...allocation })),
+    teamAllocations: item.teamAllocations.map((allocation) => ({ ...allocation })),
   }
 }
 
@@ -218,9 +288,14 @@ async function loadPPMP() {
 
     const record = await ppmpApiService.getById(ppmpId.value)
 
-    if (record.status !== 'Under Review') {
+    const isAllowedStatus = isEndUserRevision.value
+      ? record.status === 'Returned by Unit Head' || record.status === 'Returned by PBDC'
+      : record.status === 'Under Review' || record.status === 'Returned by PBDC'
+    if (!isAllowedStatus) {
       throw new Error(
-        'Only PPMP records with Under Review status can be edited by Procurement.',
+        isEndUserRevision.value
+          ? 'Only PPMPs returned by the Unit Head or PBDC can be revised.'
+          : 'Only PPMP records with Under Review or Returned by PBDC status can be edited by Procurement.',
       )
     }
 
@@ -259,7 +334,10 @@ async function loadPPMP() {
     ppmp.value = record
 
     items.value = record.items.map((item, index) => {
-      const defaults = getPPMPTemplateDefaults(item.categoryName)
+      const assignedCategory = planningYearCategories.value.find(
+        (category) => category.categoryId === item.categoryId,
+      )
+      const defaults = getPPMPTemplateDefaults(item.categoryName, undefined, assignedCategory)
       const generalDescription =
         item.generalDescriptionAndObjective?.trim() ||
         item.itemDescription ||
@@ -273,6 +351,20 @@ async function loadPPMP() {
         itemId: item.itemId,
         categoryId: item.categoryId,
         categoryName: item.categoryName,
+        teamId: item.teamId,
+        teamAllocations:
+          item.teamAllocations?.length > 0
+            ? item.teamAllocations.map((allocation) => ({ ...allocation }))
+            : item.teamId === null
+              ? []
+              : [
+                  {
+                    teamId: item.teamId,
+                    teamCode: '',
+                    teamName: `Team ${item.teamId}`,
+                    quantity: item.quantity,
+                  },
+                ],
 
         code: item.itemCode ?? '',
 
@@ -354,7 +446,11 @@ function openAddCatalogItemModal(selectedItem: ItemDto) {
     return
   }
 
-  const defaults = getPPMPTemplateDefaults(assignedCategory.categoryName)
+  const defaults = getPPMPTemplateDefaults(
+    assignedCategory.categoryName,
+    undefined,
+    assignedCategory,
+  )
 
   showCatalogModal.value = false
   isNewModalItem.value = true
@@ -364,6 +460,8 @@ function openAddCatalogItemModal(selectedItem: ItemDto) {
     itemId: selectedItem.itemId,
     categoryId: selectedItem.categoryId,
     categoryName: selectedItem.categoryName,
+    teamId: null,
+    teamAllocations: [],
 
     code: selectedItem.itemCode,
 
@@ -449,6 +547,35 @@ function validateSingleItem(item: EditableItem): string | null {
     return 'Please allocate a quantity greater than 0 to at least one sub-unit.'
   }
 
+  const teamIds = item.teamAllocations.map((allocation) => allocation.teamId)
+  if (new Set(teamIds).size !== teamIds.length) {
+    return 'A team cannot be assigned more than once to the same item.'
+  }
+
+  if (
+    item.teamAllocations.some(
+      (allocation) =>
+        !Number.isFinite(Number(allocation.quantity)) ||
+        Number(allocation.quantity) <= 0 ||
+        Math.abs(Number(allocation.quantity) * 100 - Math.round(Number(allocation.quantity) * 100)) >
+          0.000001,
+    )
+  ) {
+    return 'Each team quantity must be positive and have no more than two decimal places.'
+  }
+
+  const sectionQuantity = positiveAllocations.reduce(
+    (total, allocation) => total + Number(allocation.quantity),
+    0,
+  )
+  const teamQuantity = item.teamAllocations.reduce(
+    (total, allocation) => total + Number(allocation.quantity),
+    0,
+  )
+  if (item.teamAllocations.length > 0 && Math.abs(teamQuantity - sectionQuantity) > 0.000001) {
+    return 'The total team quantity must equal the total sub-unit quantity.'
+  }
+
   const hasInvalidPrecision =
     Math.abs(
       Number(item.unitPrice) * 100 -
@@ -519,9 +646,10 @@ function validateForm(): boolean {
     return false
   }
 
-  if (!procurementReason.value.trim()) {
-    errorMessage.value =
-      'Please provide a reason for the Procurement changes.'
+  if (!changeReason.value.trim()) {
+    errorMessage.value = isEndUserRevision.value
+      ? 'Please explain the corrections made to this PPMP.'
+      : 'Please provide a reason for the Procurement changes.'
     return false
   }
 
@@ -557,6 +685,11 @@ function buildUpdateRequest(): UpdatePPMPRequest {
       ppmpItemId: item.ppmpItemId,
       itemId: item.itemId,
       categoryId: item.categoryId,
+      teamId: item.teamId,
+      teamAllocations: item.teamAllocations.map((allocation) => ({
+        teamId: allocation.teamId,
+        quantity: Number(allocation.quantity),
+      })),
 
       itemCode: item.code,
       itemDescription: generalDescription,
@@ -582,7 +715,7 @@ function buildUpdateRequest(): UpdatePPMPRequest {
   })
 
   return {
-    reason: procurementReason.value.trim(),
+    reason: changeReason.value.trim(),
     items: updateItems,
   }
 }
@@ -604,26 +737,39 @@ async function executeSaveChanges() {
   try {
     const request = buildUpdateRequest()
 
-    await ppmpApiService.update(ppmpId.value, request)
+    if (isEndUserRevision.value) {
+      await ppmpApiService.reviseReturned(ppmpId.value, request)
+    } else {
+      await ppmpApiService.update(ppmpId.value, request)
+    }
 
-    successMessage.value =
-      'Procurement changes and change history saved successfully.'
+    successMessage.value = isEndUserRevision.value
+      ? 'Corrections saved and resubmitted for Unit Head approval.'
+      : 'Procurement changes and change history saved successfully.'
 
-    await router.push('/procurement-review')
+    await router.push(
+      isEndUserRevision.value
+        ? { name: 'ppmp-details', params: { id: ppmpId.value } }
+        : '/procurement-review',
+    )
   } catch (error) {
-    console.error('Unable to save Procurement changes:', error)
+    console.error('Unable to save PPMP changes:', error)
 
     errorMessage.value =
       error instanceof Error
         ? error.message
-        : 'Unable to save Procurement changes. Please try again.'
+        : 'Unable to save PPMP changes. Please try again.'
   } finally {
     isSaving.value = false
   }
 }
 
 function cancelEditing() {
-  router.push('/procurement-review')
+  router.push(
+    isEndUserRevision.value
+      ? { name: 'ppmp-details', params: { id: ppmpId.value } }
+      : '/procurement-review',
+  )
 }
 </script>
 
@@ -638,7 +784,7 @@ function cancelEditing() {
           @click="cancelEditing"
         >
           <ArrowLeft :size="15" />
-          Back to Procurement Review
+          {{ isEndUserRevision ? 'Back to PPMP Details' : 'Back to Procurement Review' }}
         </button>
 
         <div class="flex items-start gap-3">
@@ -648,10 +794,12 @@ function cancelEditing() {
 
           <div>
             <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-              Procurement PPMP Editor
+              {{ isEndUserRevision ? 'Revise Returned PPMP' : 'Procurement PPMP Editor' }}
             </h1>
             <p class="mt-1 text-sm text-slate-500">
-              Review, add requested catalogue items, and edit each PPMP line item individually before completing the review.
+              {{ isEndUserRevision
+                ? 'Correct the requested items and resubmit this PPMP to your Unit Head.'
+                : 'Review, add requested catalogue items, and edit each PPMP line item individually before completing the review.' }}
             </p>
           </div>
         </div>
@@ -715,11 +863,21 @@ function cancelEditing() {
         class="drmc-btn-primary mt-5"
         @click="cancelEditing"
       >
-        Back to Procurement Review
+        {{ isEndUserRevision ? 'Back to PPMP Details' : 'Back to Procurement Review' }}
       </button>
     </div>
 
     <template v-else>
+      <section
+        v-if="ppmp.status === 'Returned by PBDC'"
+        class="drmc-card border-rose-200 bg-rose-50/70 p-4"
+      >
+        <h2 class="text-sm font-semibold text-rose-900">PBDC Return Remarks</h2>
+        <p class="mt-1 whitespace-pre-wrap text-sm text-rose-800">
+          {{ ppmp.pbdcRemarks || 'Returned by PBDC for budget or WFP alignment.' }}
+        </p>
+      </section>
+
       <!-- PPMP INFORMATION -->
       <section class="drmc-card p-5">
         <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -758,7 +916,7 @@ function cancelEditing() {
               Unit
             </p>
             <p class="mt-1 font-semibold text-slate-900">
-              {{ ppmp.departmentName }}
+              {{ ppmp.endUserUnitName || ppmp.departmentName }}
             </p>
           </div>
 
@@ -801,6 +959,17 @@ function cancelEditing() {
             <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 tabular-nums">
               {{ itemCount }} item line(s) · {{ totalQuantityAllItems }} total unit(s)
             </span>
+
+            <button
+              v-if="!isEndUserRevision && items.length > 0"
+              type="button"
+              :disabled="!canEdit"
+              class="drmc-btn-secondary px-3.5 py-2 text-xs"
+              @click="openBulkCategoryModal"
+            >
+              <Layers :size="15" />
+              Bulk Update by Category
+            </button>
 
             <button
               type="button"
@@ -872,7 +1041,7 @@ function cancelEditing() {
                       v-if="item.ppmpItemId === null"
                       class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-600/20"
                     >
-                      Added by Procurement
+                      {{ isEndUserRevision ? 'Added for revision' : 'Added by Procurement' }}
                     </span>
                   </div>
                   <p class="mt-1 text-xs text-slate-500">
@@ -974,18 +1143,23 @@ function cancelEditing() {
       <section class="drmc-card border-blue-200/80 p-5">
         <div class="mb-3">
           <h2 class="text-base font-semibold text-slate-900">
-            Procurement Change Reason <span class="text-red-600">*</span>
+            {{ isEndUserRevision ? 'Correction Reason' : 'Procurement Change Reason' }}
+            <span class="text-red-600">*</span>
           </h2>
           <p class="mt-0.5 text-xs text-slate-500">
-            Explain why Procurement modified the submitted PPMP. This reason is recorded in the official change history.
+            {{ isEndUserRevision
+              ? 'Explain the corrections made. This reason is recorded in the official change history.'
+              : 'Explain why Procurement modified the submitted PPMP. This reason is recorded in the official change history.' }}
           </p>
         </div>
 
         <textarea
-          v-model="procurementReason"
+          v-model="changeReason"
           rows="3"
           maxlength="1000"
-          placeholder="Enter the reason for the changes made to this PPMP..."
+          :placeholder="isEndUserRevision
+            ? 'Explain the corrections made to this PPMP...'
+            : 'Enter the reason for the changes made to this PPMP...'"
           class="drmc-input"
         />
       </section>
@@ -1024,7 +1198,9 @@ function cancelEditing() {
           @click="promptSaveChanges"
         >
           <Save :size="16" />
-          {{ isSaving ? 'Saving...' : 'Save Procurement Changes' }}
+          {{ isSaving
+            ? (isEndUserRevision ? 'Saving and resubmitting...' : 'Saving...')
+            : (isEndUserRevision ? 'Save and Resubmit' : 'Save Procurement Changes') }}
         </button>
       </div>
     </template>
@@ -1304,15 +1480,17 @@ function cancelEditing() {
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 class="text-xs font-bold uppercase tracking-wider text-blue-900">
-                  Procurement Planning Details
+                  {{ isEndUserRevision ? 'PPMP Planning Details' : 'Procurement Planning Details' }}
                 </h4>
                 <p class="mt-0.5 text-xs text-slate-600">
-                  Schedule, mode of procurement, and funding details (editable by Procurement Staff).
+                  {{ isEndUserRevision
+                    ? 'Review and correct the procurement schedule, mode, and funding details.'
+                    : 'Schedule, mode of procurement, and funding details (editable by Procurement Staff).' }}
                 </p>
               </div>
 
               <span class="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800">
-                Procurement Editable
+                {{ isEndUserRevision ? 'Editable for correction' : 'Procurement Editable' }}
               </span>
             </div>
 
@@ -1426,6 +1604,51 @@ function cancelEditing() {
             </div>
           </div>
 
+          <div
+            v-if="editingItem.teamAllocations.length > 0"
+            class="border-t border-slate-100 pt-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Team Quantity Allocation
+                </h4>
+                <p class="mt-0.5 text-xs text-slate-500">
+                  Update the quantity for each team requesting this item.
+                </p>
+              </div>
+              <span class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 tabular-nums">
+                Team Total:
+                {{
+                  editingItem.teamAllocations.reduce(
+                    (total, allocation) => total + Number(allocation.quantity || 0),
+                    0,
+                  )
+                }}
+                {{ editingItem.unit }}
+              </span>
+            </div>
+
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                v-for="allocation in editingItem.teamAllocations"
+                :key="allocation.teamId"
+                class="rounded-xl border border-brand-200 bg-brand-50/35 p-3"
+              >
+                <label class="mb-1.5 block text-xs font-medium text-slate-700">
+                  {{ allocation.teamName }}
+                </label>
+                <input
+                  v-model.number="allocation.quantity"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  class="drmc-input bg-white tabular-nums"
+                />
+              </div>
+            </div>
+          </div>
+
           <!-- SUB-UNIT ALLOCATIONS -->
           <div class="border-t border-slate-100 pt-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1522,16 +1745,18 @@ function cancelEditing() {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Confirm Procurement Changes"
+        :aria-label="isEndUserRevision ? 'Confirm PPMP Resubmission' : 'Confirm Procurement Changes'"
         class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
       >
         <h3 class="text-lg font-bold text-slate-900">
-          Save Procurement Changes
+          {{ isEndUserRevision ? 'Confirm Corrections' : 'Save Procurement Changes' }}
         </h3>
         <p class="mt-2 text-sm leading-relaxed text-slate-600">
           Save updates to <strong class="text-slate-900">{{ ppmp.ppmpReference }}</strong>
           with an updated budget of <strong class="text-brand-700">{{ formatPHP(totalEstimatedBudget) }}</strong>?
-          All changes will be logged in the Procurement Change History.
+          {{ isEndUserRevision
+            ? 'The corrected PPMP will be resubmitted to your Unit Head. All changes will be logged in the change history.'
+            : 'All changes will be logged in the Procurement Change History.' }}
         </p>
 
         <div class="mt-6 flex justify-end gap-2.5">
@@ -1547,10 +1772,88 @@ function cancelEditing() {
             class="drmc-btn-primary px-4 py-2 text-sm"
             @click="executeSaveChanges"
           >
-            Yes, Save Changes
+            {{ isEndUserRevision ? 'Save and Resubmit' : 'Yes, Save Changes' }}
           </button>
         </div>
       </div>
     </div>
+
+    <!-- BULK UPDATE BY CATEGORY MODAL -->
+    <div
+      v-if="showBulkCategoryModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+      @click.self="showBulkCategoryModal = false"
+    >
+      <div class="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <div class="mb-4 flex items-center justify-between">
+          <div>
+            <h3 class="text-lg font-bold text-slate-900">Bulk Update by Category</h3>
+            <p class="text-xs text-slate-500">
+              Apply Mode of Procurement, Source of Funds, and Schedule across all items in a category.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            @click="showBulkCategoryModal = false"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="mb-4">
+          <label class="mb-1.5 block text-xs font-semibold text-slate-700">
+            Target Category
+          </label>
+          <select
+            v-model="bulkTargetCategoryId"
+            class="drmc-input bg-white text-sm"
+            @change="syncBulkFieldsFromCategory(bulkTargetCategoryId)"
+          >
+            <option value="ALL">All Categories in this PPMP ({{ items.length }} items)</option>
+            <option
+              v-for="cat in presentCategoriesInPPMP"
+              :key="cat.categoryId"
+              :value="cat.categoryId"
+            >
+              {{ cat.categoryName }} ({{ cat.count }} item{{ cat.count === 1 ? '' : 's' }})
+            </option>
+          </select>
+        </div>
+
+        <PPMPPlanningFieldsForm
+          v-model="bulkCategoryFields"
+          :allow-override="true"
+          hide-supporting-documents
+        />
+
+        <div class="mt-5 flex justify-end gap-2.5">
+          <button
+            type="button"
+            class="drmc-btn-secondary px-4 py-2 text-xs sm:text-sm"
+            @click="showBulkCategoryModal = false"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="drmc-btn-primary px-5 py-2 text-xs sm:text-sm"
+            :disabled="bulkAffectedCount === 0"
+            @click="showBulkCategoryConfirm = true"
+          >
+            Apply to {{ bulkAffectedCount }} Item(s)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <PPMPConfirmModal
+      :open="showBulkCategoryConfirm"
+      title="Confirm Bulk Update"
+      :description="`Apply these planning details to ${bulkAffectedCount} item(s) in this PPMP?`"
+      confirm-label="Confirm & Apply"
+      @cancel="showBulkCategoryConfirm = false"
+      @confirm="applyBulkCategoryUpdate"
+    />
   </Teleport>
 </template>

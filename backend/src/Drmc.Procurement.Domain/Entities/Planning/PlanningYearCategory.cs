@@ -14,6 +14,16 @@ public class PlanningYearCategory
 
     public bool IsActive { get; set; } = true;
 
+    public string? DefaultModeOfProcurement { get; set; }
+
+    public string? DefaultStartOfProcurementActivity { get; set; }
+
+    public string? DefaultEndOfProcurementActivity { get; set; }
+
+    public string? DefaultExpectedDeliveryImplementationPeriod { get; set; }
+
+    public string? DefaultSourceOfFunds { get; set; }
+
     public PlanningYear PlanningYear { get; set; } = null!;
 
     public ProcurementCategory Category { get; set; } = null!;

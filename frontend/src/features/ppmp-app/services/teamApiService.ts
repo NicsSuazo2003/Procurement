@@ -8,22 +8,27 @@ export interface TeamUserDto {
 }
 
 export const teamApiService = {
-  getMine(): Promise<TeamDto[]> {
-    return apiRequest<TeamDto[]>('/Teams/mine')
-  },
-
   getByDepartment(departmentId: number): Promise<TeamDto[]> {
     return apiRequest<TeamDto[]>(`/Teams/department/${departmentId}`)
+  },
+
+  getBySection(sectionId: number): Promise<TeamDto[]> {
+    return apiRequest<TeamDto[]>(`/Teams/section/${sectionId}`)
   },
 
   getDepartmentUsers(departmentId: number): Promise<TeamUserDto[]> {
     return apiRequest<TeamUserDto[]>(`/Teams/department/${departmentId}/users`)
   },
 
-  create(departmentId: number, teamCode: string, teamName: string): Promise<TeamDto> {
+  create(
+    departmentId: number,
+    teamCode: string,
+    teamName: string,
+    sectionId: number | null = null,
+  ): Promise<TeamDto> {
     return apiRequest<TeamDto>('/Teams', {
       method: 'POST',
-      body: JSON.stringify({ departmentId, teamCode, teamName }),
+      body: JSON.stringify({ departmentId, sectionId, teamCode, teamName }),
     })
   },
 

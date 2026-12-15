@@ -66,7 +66,7 @@ onMounted(loadPPMPs)
 
           <span class="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-600/20">
             <Building2 :size="13" />
-            {{ authStore.user?.departmentName || 'Your Unit' }}
+            {{ authStore.user?.sectionName || authStore.user?.departmentName || 'Your Unit' }}
           </span>
         </div>
 
@@ -183,7 +183,7 @@ onMounted(loadPPMPs)
               </td>
 
               <td class="px-5 py-4 font-medium text-slate-800">
-                {{ ppmp.departmentName }}
+                {{ ppmp.endUserUnitName || ppmp.departmentName }}
               </td>
 
               <td class="px-5 py-4 text-slate-600 tabular-nums">

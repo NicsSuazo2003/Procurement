@@ -5,12 +5,21 @@ export interface EditableAllocation {
   quantity: number
 }
 
+export interface EditableTeamAllocation {
+  teamId: number
+  teamCode: string
+  teamName: string
+  quantity: number
+}
+
 export interface EditableItem {
   lineId: number
   ppmpItemId: number | null
   itemId: number | null
   categoryId: number
   categoryName: string
+  teamId: number | null
+  teamAllocations: EditableTeamAllocation[]
 
   // Catalogue reference only.
   code: string

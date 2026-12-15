@@ -1,7 +1,43 @@
+import type { PlanningYearCategoryDto } from './master-data.types'
 import type { PPMPPlanningFields } from './ppmp.types'
 
 export const PPMP_PROJECT_TYPES = ['Goods', 'Infrastructure', 'Consulting Services'] as const
 export type PPMPProjectType = (typeof PPMP_PROJECT_TYPES)[number]
+
+export const PPMP_PROCUREMENT_MODES = [
+  'Public Bidding',
+  'Competitive Bidding',
+  'Limited Source Bidding',
+  'Direct Contracting',
+  'Direct Acquisition',
+  'Repeat Order',
+  'Shopping (Sec. 52.1.a)',
+  'Shopping (Sec. 52.1.b)',
+  'NP - Two Failed Biddings (Sec. 53.1)',
+  'NP - Emergency Cases (Sec. 53.2)',
+  'NP - Take-Over of Contracts (Sec. 53.3)',
+  'NP - Adjacent or Contiguous (Sec. 53.4)',
+  'NP - Agency-to-Agency (Sec. 53.5)',
+  'NP - Scientific, Scholarly or Artistic Work (Sec. 53.6)',
+  'NP - Highly Technical Consultants (Sec. 53.7)',
+  'NP - Defense Cooperation Agreement (Sec. 53.8)',
+  'NP - Small Value Procurement (Sec. 53.9)',
+  'NP - Lease of Real Property and Venue (Sec. 53.10)',
+  'NP - NGO Participation (Sec. 53.11)',
+  'NP - Community Participation (Sec. 53.12)',
+  "NP - UN Agencies, Int'l Organizations (Sec. 53.13)",
+  'Direct Retail Purchase of POL and Airline Tickets (Sec. 53.14)',
+  'Negotiated Procurement - Sagip Saka',
+] as const
+
+export const PPMP_FUND_SOURCES = [
+  'GAA',
+  'Hospital Income / Retained Earnings',
+  'Trust Fund',
+  'Special Purpose Fund',
+  'SAA / Sub-Allotment',
+  'Others',
+] as const
 
 const OCTOBER_JANUARY_JANUARY = {
   startOfProcurementActivity: '2026-10',
@@ -111,17 +147,73 @@ export function isPPMPProjectType(value: string): value is PPMPProjectType {
   return PPMP_PROJECT_TYPES.some((type) => type === value)
 }
 
+function shiftYearInSchedule(
+  schedule: Pick<
+    PPMPPlanningFields,
+    | 'startOfProcurementActivity'
+    | 'endOfProcurementActivity'
+    | 'expectedDeliveryImplementationPeriod'
+  >,
+  targetYear: number,
+): Pick<
+  PPMPPlanningFields,
+  | 'startOfProcurementActivity'
+  | 'endOfProcurementActivity'
+  | 'expectedDeliveryImplementationPeriod'
+> {
+  if (targetYear === 2027) return schedule
+
+  const delta = targetYear - 2027
+  const shiftMonth = (ym: string): string => {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(ym)
+    if (!match) return ym
+    return `${Number(match[1]) + delta}-${match[2]}`
+  }
+
+  return {
+    startOfProcurementActivity: shiftMonth(schedule.startOfProcurementActivity),
+    endOfProcurementActivity: shiftMonth(schedule.endOfProcurementActivity),
+    expectedDeliveryImplementationPeriod: schedule.expectedDeliveryImplementationPeriod.replace(
+      /\b2027\b/g,
+      String(targetYear),
+    ),
+  }
+}
+
 export function getPPMPTemplateDefaults(
   categoryName: string,
   overrides?: Partial<PPMPPlanningFields>,
+  planningYearCategory?: Partial<
+    Pick<
+      PlanningYearCategoryDto,
+      | 'year'
+      | 'defaultModeOfProcurement'
+      | 'defaultStartOfProcurementActivity'
+      | 'defaultEndOfProcurementActivity'
+      | 'defaultExpectedDeliveryImplementationPeriod'
+      | 'defaultSourceOfFunds'
+    >
+  > | null,
 ): PPMPPlanningFields {
-  const schedule =
+  const baseSchedule =
     CATEGORY_SCHEDULES[normalizeCategoryName(categoryName)] ?? JANUARY_MARCH_APRIL
+  const yearSchedule = planningYearCategory?.year
+    ? shiftYearInSchedule(baseSchedule, planningYearCategory.year)
+    : baseSchedule
 
   return {
-    recommendedModeOfProcurement: 'Public Bidding',
-    ...schedule,
-    sourceOfFunds: 'GAA',
+    recommendedModeOfProcurement:
+      planningYearCategory?.defaultModeOfProcurement?.trim() || 'Public Bidding',
+    startOfProcurementActivity:
+      planningYearCategory?.defaultStartOfProcurementActivity?.trim() ||
+      yearSchedule.startOfProcurementActivity,
+    endOfProcurementActivity:
+      planningYearCategory?.defaultEndOfProcurementActivity?.trim() ||
+      yearSchedule.endOfProcurementActivity,
+    expectedDeliveryImplementationPeriod:
+      planningYearCategory?.defaultExpectedDeliveryImplementationPeriod?.trim() ||
+      yearSchedule.expectedDeliveryImplementationPeriod,
+    sourceOfFunds: planningYearCategory?.defaultSourceOfFunds?.trim() || 'GAA',
     attachedSupportingDocuments: '',
     ...overrides,
   }
