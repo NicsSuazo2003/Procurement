@@ -1777,6 +1777,175 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.ToTable("ProcurementCategories", (string)null);
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", b =>
+                {
+                    b.Property<int>("ProcurementProjectId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ProcurementProjectId"));
+
+                    b.Property<decimal>("ApprovedBudget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExecutionTrack")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("FailedBiddingCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FundSource")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("IsPreProcurementRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LastFailedBiddingDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LastFailedBiddingReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("MandatoryReviewAction")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("MandatoryReviewCompletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("MandatoryReviewCompletedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("MandatoryReviewDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("MandatoryReviewFindings")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("ModeOfProcurement")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("PlanningYearId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("PreProcABCVerified")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PreProcAttendees")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("PreProcBiddingDocsReady")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("PreProcCompletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("PreProcCompletedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PreProcConferenceDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PreProcNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("PreProcOutcome")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("PreProcScheduleConfirmed")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("PreProcSpecsConfirmed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PreProcVenue")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ProjectClassification")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("ProjectCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("ProjectTitle")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("ProcurementProjectId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("MandatoryReviewCompletedByUserId");
+
+                    b.HasIndex("PlanningYearId");
+
+                    b.HasIndex("PreProcCompletedByUserId");
+
+                    b.HasIndex("ProjectCode")
+                        .IsUnique();
+
+                    b.ToTable("ProcurementProjects", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProjectPurchaseRequest", b =>
+                {
+                    b.Property<int>("ProcurementProjectPurchaseRequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ProcurementProjectPurchaseRequestId"));
+
+                    b.Property<DateTime>("LinkedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ProcurementProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PurchaseRequestId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ProcurementProjectPurchaseRequestId");
+
+                    b.HasIndex("PurchaseRequestId");
+
+                    b.HasIndex("ProcurementProjectId", "PurchaseRequestId")
+                        .IsUnique();
+
+                    b.ToTable("ProcurementProjectPurchaseRequests", (string)null);
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PurchaseRequest", b =>
                 {
                     b.Property<int>("PurchaseRequestId")
@@ -2471,6 +2640,58 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("Section");
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "MandatoryReviewCompletedByUser")
+                        .WithMany()
+                        .HasForeignKey("MandatoryReviewCompletedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Planning.PlanningYear", "PlanningYear")
+                        .WithMany()
+                        .HasForeignKey("PlanningYearId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "PreProcCompletedByUser")
+                        .WithMany()
+                        .HasForeignKey("PreProcCompletedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("MandatoryReviewCompletedByUser");
+
+                    b.Navigation("PlanningYear");
+
+                    b.Navigation("PreProcCompletedByUser");
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProjectPurchaseRequest", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", "ProcurementProject")
+                        .WithMany("LinkedPurchaseRequests")
+                        .HasForeignKey("ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.PurchaseRequest", "PurchaseRequest")
+                        .WithMany()
+                        .HasForeignKey("PurchaseRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProcurementProject");
+
+                    b.Navigation("PurchaseRequest");
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PurchaseRequest", b =>
                 {
                     b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "ALOBSCertifiedByUser")
@@ -2641,6 +2862,11 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("Items");
 
                     b.Navigation("PlanningYears");
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", b =>
+                {
+                    b.Navigation("LinkedPurchaseRequests");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.PurchaseRequest", b =>

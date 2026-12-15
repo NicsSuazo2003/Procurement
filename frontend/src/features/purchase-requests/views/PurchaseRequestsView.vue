@@ -215,7 +215,7 @@ function requestSimpleAction(
   }
 }
 
-function openALOBSModal(): void {
+async function openALOBSModal(): Promise<void> {
   alobsNumber.value = detail.value?.alobsNumber ?? ''
   alobsDate.value = detail.value?.alobsDate
     ? detail.value.alobsDate.slice(0, 10)
@@ -223,6 +223,16 @@ function openALOBSModal(): void {
   alobsFundSource.value = detail.value?.fundSource || fundSources.value[0] || 'GAA'
   alobsRemarks.value = detail.value?.alobsRemarks ?? ''
   showALOBSModal.value = true
+
+  if (!alobsNumber.value && detail.value) {
+    try {
+      alobsNumber.value = await purchaseRequestApiService.getNextALOBSNumber(
+        detail.value.planningYearId,
+      )
+    } catch {
+      // Allow manual entry if auto-suggestion fails
+    }
+  }
 }
 
 function requestCertifyALOBS(): void {
@@ -846,7 +856,10 @@ onMounted(() => {
         <div class="space-y-3">
           <div>
             <label class="mb-1 block text-xs font-semibold text-slate-700">ALOBS Number <span class="text-red-500">*</span></label>
-            <input v-model="alobsNumber" type="text" maxlength="100" placeholder="e.g., ALOBS-2027-00145" class="drmc-input text-sm" />
+            <input v-model="alobsNumber" type="text" maxlength="100" placeholder="e.g., ALOBS-2027-0001" class="drmc-input text-sm" />
+            <p class="mt-1 text-[11px] text-slate-500">
+              Auto-suggested next control number. You may edit it to match Budget / FMO's official ALOBS or ORS number.
+            </p>
           </div>
           <div>
             <label class="mb-1 block text-xs font-semibold text-slate-700">ALOBS Date <span class="text-red-500">*</span></label>

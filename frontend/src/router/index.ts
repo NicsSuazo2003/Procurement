@@ -108,7 +108,35 @@ const router = createRouter({
           name: 'procurement-projects',
           component: ProcurementProjectsView,
           meta: {
-            roles: ['Procurement Staff', 'System Administrator'],
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Chief Administrative Officer',
+              'PBDC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'System Administrator',
+            ],
+          },
+        },
+        {
+          path: 'procurement-projects/:id',
+          name: 'procurement-project-detail',
+          component: ProcurementProjectsView,
+          meta: {
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Chief Administrative Officer',
+              'PBDC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'System Administrator',
+            ],
           },
         },
         {

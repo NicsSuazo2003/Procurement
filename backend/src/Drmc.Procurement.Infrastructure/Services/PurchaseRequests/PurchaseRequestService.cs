@@ -339,6 +339,39 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
         return (await GetByIdAsync(id, null, null, cancellationToken))!;
     }
 
+    public async Task<string> GetNextALOBSNumberAsync(
+        int planningYearId,
+        CancellationToken cancellationToken = default)
+    {
+        var year = await context.PlanningYears
+            .AsNoTracking()
+            .Where(py => py.PlanningYearId == planningYearId)
+            .Select(py => py.Year)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var targetYear = year > 0 ? year : DateTime.UtcNow.Year;
+        var prefix = $"ALOBS-{targetYear}-";
+
+        var existingNumbers = await context.PurchaseRequests
+            .AsNoTracking()
+            .Where(pr =>
+                pr.Status != PurchaseRequestStatuses.Cancelled &&
+                pr.ALOBSNumber != null &&
+                pr.ALOBSNumber.StartsWith(prefix))
+            .Select(pr => pr.ALOBSNumber!)
+            .ToListAsync(cancellationToken);
+
+        var maxSeq = 0;
+        foreach (var number in existingNumbers)
+        {
+            var suffix = number[prefix.Length..];
+            if (int.TryParse(suffix, out var parsed) && parsed > maxSeq)
+                maxSeq = parsed;
+        }
+
+        return $"{prefix}{(maxSeq + 1):D4}";
+    }
+
     public async Task<PurchaseRequestDetailDto> CertifyALOBSAsync(
         int id,
         int userId,
@@ -350,11 +383,27 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
         if (string.IsNullOrWhiteSpace(request.FundSource))
             throw new InvalidOperationException("Source of Funds is required.");
 
+        var normalizedAlobs = request.ALOBSNumber.Trim();
+
         var pr = await LoadForActionAsync(id, null, cancellationToken);
         if (pr.Status != PurchaseRequestStatuses.ForALOBSCertification)
             throw new InvalidOperationException("Only Purchase Requests awaiting ALOBS certification can be certified.");
 
-        pr.ALOBSNumber = request.ALOBSNumber.Trim();
+        var duplicatePr = await context.PurchaseRequests
+            .AsNoTracking()
+            .Where(other =>
+                other.PurchaseRequestId != id &&
+                other.Status != PurchaseRequestStatuses.Cancelled &&
+                other.ALOBSNumber != null &&
+                other.ALOBSNumber == normalizedAlobs)
+            .Select(other => other.PRNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (duplicatePr != null)
+            throw new InvalidOperationException(
+                $"ALOBS Number '{normalizedAlobs}' is already assigned to {duplicatePr}. Please use a unique ALOBS control number.");
+
+        pr.ALOBSNumber = normalizedAlobs;
         pr.ALOBSDate = request.ALOBSDate;
         pr.FundSource = request.FundSource.Trim();
         pr.ALOBSRemarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();

@@ -136,6 +136,16 @@ public class PurchaseRequestsController(IPurchaseRequestService service) : Contr
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
+    [HttpGet("next-alobs-number")]
+    [Authorize(Roles = "PBDC,Chief Administrative Officer,System Administrator")]
+    public async Task<IActionResult> GetNextALOBSNumber([FromQuery] int planningYearId)
+    {
+        var nextNumber = await service.GetNextALOBSNumberAsync(
+            planningYearId,
+            HttpContext.RequestAborted);
+        return Ok(new { alobsNumber = nextNumber });
+    }
+
     [HttpPatch("{id:int}/certify-alobs")]
     [Authorize(Roles = "PBDC,Chief Administrative Officer,System Administrator")]
     public async Task<IActionResult> CertifyALOBS(int id, [FromBody] CertifyALOBSRequest request)

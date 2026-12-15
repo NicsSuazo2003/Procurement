@@ -48,6 +48,10 @@ public interface IPurchaseRequestService
         string reason,
         CancellationToken cancellationToken = default);
 
+    Task<string> GetNextALOBSNumberAsync(
+        int planningYearId,
+        CancellationToken cancellationToken = default);
+
     Task<PurchaseRequestDetailDto> CertifyALOBSAsync(
         int id,
         int userId,

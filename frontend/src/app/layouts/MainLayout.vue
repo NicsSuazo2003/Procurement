@@ -26,6 +26,7 @@ import { useUnitHeadApprovalsStore } from '@/stores/unit-head-approvals'
 import { useProcurementReviewCountStore } from '@/stores/procurement-review-count'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { usePurchaseRequestApprovalsStore } from '@/stores/purchase-request-approvals'
+import { useProcurementProjectApprovalsStore } from '@/stores/procurement-project-approvals'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,6 +35,7 @@ const unitHeadApprovals = useUnitHeadApprovalsStore()
 const procurementReview = useProcurementReviewCountStore()
 const appApprovals = useAppApprovalsStore()
 const prApprovals = usePurchaseRequestApprovalsStore()
+const projectApprovals = useProcurementProjectApprovalsStore()
 
 const isMobileMenuOpen = ref(false)
 const isSidebarCollapsed = ref(false)
@@ -121,6 +123,24 @@ const prPendingCount = computed(() =>
   isPrActionRole.value ? prApprovals.pendingCount : 0,
 )
 
+const canAccessProcurementProjects = computed(() =>
+  authStore.hasAnyRole([
+    'Procurement Staff',
+    'Bids and Awards Committee Secretariat',
+    'Bids and Awards Committee Chairperson',
+    'BAC',
+    'Chief Administrative Officer',
+    'PBDC',
+    'Head of the Procuring Entity',
+    'Medical Center Chief',
+    'System Administrator',
+  ]),
+)
+
+const projectPendingCount = computed(() =>
+  projectApprovals.canActOnProjects ? projectApprovals.pendingCount : 0,
+)
+
 const totalPendingAlerts = computed(
   () =>
     unitHeadPendingCount.value +
@@ -128,6 +148,7 @@ const totalPendingAlerts = computed(
     pbdcPendingCount.value +
     appPendingCount.value +
     prPendingCount.value +
+    projectPendingCount.value +
     returnedPpmpCount.value,
 )
 
@@ -137,6 +158,7 @@ const notificationTargetRoute = computed(() => {
   if (pbdcPendingCount.value > 0) return '/planning-lifecycle'
   if (appPendingCount.value > 0) return '/app'
   if (prPendingCount.value > 0) return '/purchase-requests'
+  if (projectPendingCount.value > 0) return '/procurement-projects'
   if (returnedPpmpCount.value > 0) return '/ppmp'
   if (isUnitHead.value) return '/unit-head/ppmp-approvals'
   if (isProcurementStaff.value) return '/procurement-review'
@@ -215,13 +237,12 @@ const navSections = computed(() => [
         badgeAria: `${prPendingCount.value} Purchase Request(s) awaiting your action`,
       },
       {
-        // Hidden until Part 2 Steps 3-4 (PR + Pre-Procurement) and Part 3 (Bidding SOP) backend endpoints are built.
         label: 'Procurement Projects',
         to: '/procurement-projects',
         icon: FolderKanban,
-        visible: false,
-        badge: 0,
-        badgeAria: '',
+        visible: canAccessProcurementProjects.value,
+        badge: projectPendingCount.value,
+        badgeAria: `${projectPendingCount.value} Procurement Project(s) awaiting Pre-Procurement or Mandatory Review`,
       },
     ],
   },
@@ -301,6 +322,9 @@ function refreshRoleBadges() {
   if (isPrActionRole.value) {
     void prApprovals.refresh()
   }
+  if (projectApprovals.canActOnProjects) {
+    void projectApprovals.refresh()
+  }
 }
 
 watch(
@@ -321,6 +345,7 @@ function handleUnauthorized() {
   procurementReview.reset()
   appApprovals.reset()
   prApprovals.reset()
+  projectApprovals.reset()
   closeMobileMenu()
 
   if (router.currentRoute.value.name !== 'login') {
@@ -339,6 +364,7 @@ function handleLogout() {
   procurementReview.reset()
   appApprovals.reset()
   prApprovals.reset()
+  projectApprovals.reset()
   closeMobileMenu()
   router.replace({ name: 'login' })
 }

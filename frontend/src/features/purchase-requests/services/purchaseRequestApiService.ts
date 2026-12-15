@@ -55,6 +55,13 @@ export const purchaseRequestApiService = {
     })
   },
 
+  async getNextALOBSNumber(planningYearId: number): Promise<string> {
+    const res = await apiRequest<{ alobsNumber: string }>(
+      `/PurchaseRequests/next-alobs-number?planningYearId=${planningYearId}`,
+    )
+    return res.alobsNumber
+  },
+
   certifyALOBS(id: number, payload: CertifyALOBSPayload): Promise<PurchaseRequestDetail> {
     return apiRequest<PurchaseRequestDetail>(`/PurchaseRequests/${id}/certify-alobs`, {
       method: 'PATCH',
