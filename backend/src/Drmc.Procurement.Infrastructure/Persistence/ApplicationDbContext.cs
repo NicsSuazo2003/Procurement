@@ -49,6 +49,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<ProcurementProject> ProcurementProjects => Set<ProcurementProject>();
     public DbSet<ProcurementProjectPurchaseRequest> ProcurementProjectPurchaseRequests
         => Set<ProcurementProjectPurchaseRequest>();
+    public DbSet<ProcurementExecution> ProcurementExecutions => Set<ProcurementExecution>();
+    public DbSet<SupplierBid> SupplierBids => Set<SupplierBid>();
     public DbSet<Item> Items => Set<Item>();
     public DbSet<PPMP> PPMPs => Set<PPMP>();
     public DbSet<PPMPItem> PPMPItems => Set<PPMPItem>();

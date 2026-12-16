@@ -19,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CalendarRange,
+  Gavel,
 } from '@lucide/vue'
 
 import { useAuthStore } from '@/stores/auth'
@@ -27,6 +28,7 @@ import { useProcurementReviewCountStore } from '@/stores/procurement-review-coun
 import { useAppApprovalsStore } from '@/stores/app-approvals'
 import { usePurchaseRequestApprovalsStore } from '@/stores/purchase-request-approvals'
 import { useProcurementProjectApprovalsStore } from '@/stores/procurement-project-approvals'
+import { useProcurementExecutionApprovalsStore } from '@/stores/procurement-execution-approvals'
 
 const route = useRoute()
 const router = useRouter()
@@ -36,6 +38,7 @@ const procurementReview = useProcurementReviewCountStore()
 const appApprovals = useAppApprovalsStore()
 const prApprovals = usePurchaseRequestApprovalsStore()
 const projectApprovals = useProcurementProjectApprovalsStore()
+const executionApprovals = useProcurementExecutionApprovalsStore()
 
 const isMobileMenuOpen = ref(false)
 const isSidebarCollapsed = ref(false)
@@ -141,6 +144,10 @@ const projectPendingCount = computed(() =>
   projectApprovals.canActOnProjects ? projectApprovals.pendingCount : 0,
 )
 
+const executionPendingCount = computed(() =>
+  executionApprovals.actionableStatuses.size > 0 ? executionApprovals.pendingCount : 0,
+)
+
 const totalPendingAlerts = computed(
   () =>
     unitHeadPendingCount.value +
@@ -149,6 +156,7 @@ const totalPendingAlerts = computed(
     appPendingCount.value +
     prPendingCount.value +
     projectPendingCount.value +
+    executionPendingCount.value +
     returnedPpmpCount.value,
 )
 
@@ -159,6 +167,7 @@ const notificationTargetRoute = computed(() => {
   if (appPendingCount.value > 0) return '/app'
   if (prPendingCount.value > 0) return '/purchase-requests'
   if (projectPendingCount.value > 0) return '/procurement-projects'
+  if (executionPendingCount.value > 0) return '/procurement-execution'
   if (returnedPpmpCount.value > 0) return '/ppmp'
   if (isUnitHead.value) return '/unit-head/ppmp-approvals'
   if (isProcurementStaff.value) return '/procurement-review'
@@ -244,6 +253,14 @@ const navSections = computed(() => [
         badge: projectPendingCount.value,
         badgeAria: `${projectPendingCount.value} Procurement Project(s) awaiting Pre-Procurement or Mandatory Review`,
       },
+      {
+        label: 'Bidding & Canvassing',
+        to: '/procurement-execution',
+        icon: Gavel,
+        visible: canAccessProcurementProjects.value,
+        badge: executionPendingCount.value,
+        badgeAria: `${executionPendingCount.value} Bidding or Canvassing record(s) awaiting your action`,
+      },
     ],
   },
   {
@@ -325,6 +342,9 @@ function refreshRoleBadges() {
   if (projectApprovals.canActOnProjects) {
     void projectApprovals.refresh()
   }
+  if (executionApprovals.actionableStatuses.size > 0) {
+    void executionApprovals.refresh()
+  }
 }
 
 watch(
@@ -346,6 +366,7 @@ function handleUnauthorized() {
   appApprovals.reset()
   prApprovals.reset()
   projectApprovals.reset()
+  executionApprovals.reset()
   closeMobileMenu()
 
   if (router.currentRoute.value.name !== 'login') {
@@ -365,6 +386,7 @@ function handleLogout() {
   appApprovals.reset()
   prApprovals.reset()
   projectApprovals.reset()
+  executionApprovals.reset()
   closeMobileMenu()
   router.replace({ name: 'login' })
 }

@@ -64,12 +64,13 @@ public class PurchaseRequestsController(IPurchaseRequestService service) : Contr
     }
 
     [HttpPost]
-    [Authorize(Roles = "End-user,Procurement Staff,System Administrator")]
+    [Authorize(Roles = "End-user,Unit Head,Procurement Staff,System Administrator")]
     public async Task<IActionResult> Create([FromBody] CreatePurchaseRequestRequest request)
     {
         var userId = GetUserId();
         if (!userId.HasValue) return Forbid();
         var canAny = User.IsInRole("Procurement Staff") || User.IsInRole("System Administrator");
+        var isUnitHead = User.IsInRole("Unit Head");
         try
         {
             var created = await service.CreateAsync(
@@ -78,6 +79,7 @@ public class PurchaseRequestsController(IPurchaseRequestService service) : Contr
                 GetDepartmentId(),
                 GetSectionId(),
                 canAny,
+                isUnitHead,
                 HttpContext.RequestAborted);
             return CreatedAtAction(nameof(GetById), new { id = created.PurchaseRequestId }, created);
         }
@@ -91,16 +93,32 @@ public class PurchaseRequestsController(IPurchaseRequestService service) : Contr
         }
     }
 
-    [HttpPatch("{id:int}/submit")]
-    [Authorize(Roles = "End-user,Procurement Staff,System Administrator")]
-    public async Task<IActionResult> Submit(int id)
+    [HttpPut("{id:int}")]
+    [Authorize(Roles = "End-user,Unit Head,Procurement Staff,System Administrator")]
+    public async Task<IActionResult> Update(int id, [FromBody] UpdatePurchaseRequestRequest request)
     {
         var userId = GetUserId();
         if (!userId.HasValue) return Forbid();
         var departmentId = CanViewAllDepartments() ? null : GetDepartmentId();
         try
         {
-            return Ok(await service.SubmitAsync(id, userId.Value, departmentId, HttpContext.RequestAborted));
+            return Ok(await service.UpdateAsync(id, request, userId.Value, departmentId, HttpContext.RequestAborted));
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
+    [HttpPatch("{id:int}/submit")]
+    [Authorize(Roles = "End-user,Unit Head,Procurement Staff,System Administrator")]
+    public async Task<IActionResult> Submit(int id)
+    {
+        var userId = GetUserId();
+        if (!userId.HasValue) return Forbid();
+        var departmentId = CanViewAllDepartments() ? null : GetDepartmentId();
+        var isUnitHead = User.IsInRole("Unit Head");
+        try
+        {
+            return Ok(await service.SubmitAsync(id, userId.Value, departmentId, isUnitHead, HttpContext.RequestAborted));
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }

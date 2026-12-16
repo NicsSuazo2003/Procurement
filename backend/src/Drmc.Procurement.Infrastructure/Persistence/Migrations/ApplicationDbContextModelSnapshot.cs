@@ -1777,6 +1777,136 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.ToTable("ProcurementCategories", (string)null);
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementExecution", b =>
+                {
+                    b.Property<int>("ProcurementExecutionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ProcurementExecutionId"));
+
+                    b.Property<decimal?>("AwardedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("AwardedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("AwardedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("BACRecommendedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("BACRecommendedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("BACResolutionDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("BACResolutionNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("BACResolutionRemarks")
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExecutionTrack")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("NOADate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("NOANumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("NOARemarks")
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<DateTime?>("OpeningDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PhilGEPSReferenceNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("PostQualByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PostQualDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool?>("PostQualPassed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PostQualRemarks")
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<DateTime?>("PostingDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PreBidConferenceDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ProcurementProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReferenceNumber")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("RoundNo")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SelectedSupplierBidId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SolicitationNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("SubmissionDeadline")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("ProcurementExecutionId");
+
+                    b.HasIndex("AwardedByUserId");
+
+                    b.HasIndex("BACRecommendedByUserId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("PostQualByUserId");
+
+                    b.HasIndex("ProcurementProjectId");
+
+                    b.HasIndex("ReferenceNumber")
+                        .IsUnique();
+
+                    b.ToTable("ProcurementExecutions", (string)null);
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", b =>
                 {
                     b.Property<int>("ProcurementProjectId")
@@ -2113,6 +2243,65 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.HasIndex("PurchaseRequestId");
 
                     b.ToTable("PurchaseRequestItems", (string)null);
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.SupplierBid", b =>
+                {
+                    b.Property<int>("SupplierBidId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SupplierBidId"));
+
+                    b.Property<int?>("DeliveryDays")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DisqualificationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsEligibleAndCompliant")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsLowestCalculatedResponsive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PhilGEPSRegistrationNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("ProcurementExecutionId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("QuotedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SupplierAddress")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("SupplierContact")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("SupplierName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("SupplierBidId");
+
+                    b.HasIndex("ProcurementExecutionId");
+
+                    b.ToTable("SupplierBids", (string)null);
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APP", b =>
@@ -2640,6 +2829,46 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("Section");
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementExecution", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "AwardedByUser")
+                        .WithMany()
+                        .HasForeignKey("AwardedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "BACRecommendedByUser")
+                        .WithMany()
+                        .HasForeignKey("BACRecommendedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "PostQualByUser")
+                        .WithMany()
+                        .HasForeignKey("PostQualByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", "ProcurementProject")
+                        .WithMany()
+                        .HasForeignKey("ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AwardedByUser");
+
+                    b.Navigation("BACRecommendedByUser");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("PostQualByUser");
+
+                    b.Navigation("ProcurementProject");
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", b =>
                 {
                     b.HasOne("Drmc.Procurement.Domain.Entities.Identity.User", "CreatedByUser")
@@ -2774,6 +3003,17 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("PurchaseRequest");
                 });
 
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.SupplierBid", b =>
+                {
+                    b.HasOne("Drmc.Procurement.Domain.Entities.Procurement.ProcurementExecution", "ProcurementExecution")
+                        .WithMany("SupplierBids")
+                        .HasForeignKey("ProcurementExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProcurementExecution");
+                });
+
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.APP.APP", b =>
                 {
                     b.Navigation("Approvals");
@@ -2862,6 +3102,11 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
                     b.Navigation("Items");
 
                     b.Navigation("PlanningYears");
+                });
+
+            modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementExecution", b =>
+                {
+                    b.Navigation("SupplierBids");
                 });
 
             modelBuilder.Entity("Drmc.Procurement.Domain.Entities.Procurement.ProcurementProject", b =>

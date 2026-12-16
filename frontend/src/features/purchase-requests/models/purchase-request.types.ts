@@ -32,6 +32,7 @@ export interface PurchaseRequestListRecord {
   prNumber: string
   appId: number
   appReference: string
+  appType: string
   planningYearId: number
   planningYear: number
   departmentId: number
@@ -66,6 +67,9 @@ export interface PurchaseRequestDetail {
   prNumber: string
   appId: number
   appReference: string
+  appType: string
+  linkedProjectId: number | null
+  linkedProjectCode: string | null
   planningYearId: number
   planningYear: number
   departmentId: number
@@ -108,6 +112,11 @@ export interface CreatePurchaseRequestPayload {
   sectionId?: number | null
   purpose: string
   submitImmediately: boolean
+  items: { appItemId: number; quantity: number }[]
+}
+
+export interface UpdatePurchaseRequestPayload {
+  purpose: string
   items: { appItemId: number; quantity: number }[]
 }
 

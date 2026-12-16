@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -643,6 +643,16 @@ onMounted(() => {
             Resubmit for Pre-Procurement
           </button>
 
+          <!-- Start Bidding / Canvassing (Part 3) -->
+          <RouterLink
+            v-if="canBacAct && detail.status === 'Ready for Execution'"
+            :to="{ name: 'procurement-execution' }"
+            class="drmc-btn-primary"
+          >
+            <Gavel :size="16" />
+            Proceed to Bidding / Canvassing
+          </RouterLink>
+
           <!-- Record Failed Bidding -->
           <button
             v-if="canBacAct && (detail.status === 'Ready for Execution' || detail.status === 'Bidding Failed')"
@@ -738,6 +748,30 @@ onMounted(() => {
               <strong>{{ detail.lastFailedBiddingReason }}</strong>.
               BAC, TWG, and End-User must review the Specs, ABC, and Mode before re-bidding or shifting to Negotiated Procurement (Two Failed Biddings).
             </p>
+          </div>
+        </div>
+
+        <!-- Needs Revision Shortcut Banner -->
+        <div
+          v-if="detail.status === 'Needs Revision'"
+          class="print:hidden flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          <div class="flex items-start gap-2.5">
+            <AlertTriangle :size="18" class="mt-0.5 shrink-0 text-amber-700" />
+            <div>
+              <p class="font-bold">Project Flagged for Revision (Specs / ABC / Updated PPMP-APP)</p>
+              <p class="mt-0.5 text-xs text-amber-900">
+                Apply any needed Supplemental / Revised PPMP or Updated APP changes, then click <strong>Resubmit for Pre-Procurement</strong>.
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <RouterLink :to="{ name: 'ppmp' }" class="drmc-btn-secondary text-xs">
+              Open PPMP Submissions
+            </RouterLink>
+            <RouterLink :to="{ name: 'app-management' }" class="drmc-btn-primary text-xs">
+              Open APP Management
+            </RouterLink>
           </div>
         </div>
 

@@ -19,6 +19,7 @@ import APPManagementView from '@/features/app-planning/views/APPManagementView.v
 import PlanningLifecycleView from '@/features/planning-lifecycle/views/PlanningLifecycleView.vue'
 import PlanningSetupView from '@/features/planning-lifecycle/views/PlanningSetupView.vue'
 import PurchaseRequestsView from '@/features/purchase-requests/views/PurchaseRequestsView.vue'
+import ProcurementExecutionView from '@/features/procurement-execution/views/ProcurementExecutionView.vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -125,6 +126,42 @@ const router = createRouter({
           path: 'procurement-projects/:id',
           name: 'procurement-project-detail',
           component: ProcurementProjectsView,
+          meta: {
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Chief Administrative Officer',
+              'PBDC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'System Administrator',
+            ],
+          },
+        },
+        {
+          path: 'procurement-execution',
+          name: 'procurement-execution',
+          component: ProcurementExecutionView,
+          meta: {
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Chief Administrative Officer',
+              'PBDC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'System Administrator',
+            ],
+          },
+        },
+        {
+          path: 'procurement-execution/:id',
+          name: 'procurement-execution-detail',
+          component: ProcurementExecutionView,
           meta: {
             roles: [
               'Procurement Staff',

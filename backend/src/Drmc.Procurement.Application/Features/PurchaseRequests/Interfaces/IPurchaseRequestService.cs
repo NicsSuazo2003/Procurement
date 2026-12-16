@@ -27,12 +27,21 @@ public interface IPurchaseRequestService
         int? userDepartmentId,
         int? userSectionId,
         bool canCreateForAnyDepartment,
+        bool isUnitHead,
+        CancellationToken cancellationToken = default);
+
+    Task<PurchaseRequestDetailDto> UpdateAsync(
+        int id,
+        UpdatePurchaseRequestRequest request,
+        int userId,
+        int? departmentId,
         CancellationToken cancellationToken = default);
 
     Task<PurchaseRequestDetailDto> SubmitAsync(
         int id,
         int userId,
         int? departmentId,
+        bool isUnitHead,
         CancellationToken cancellationToken = default);
 
     Task<PurchaseRequestDetailDto> ApproveByUnitHeadAsync(

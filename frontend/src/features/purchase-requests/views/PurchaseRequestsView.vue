@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   AlertCircle,
   ArrowLeft,
@@ -8,6 +8,8 @@ import {
   ClipboardCheck,
   FilePlus2,
   FileText,
+  FolderKanban,
+  Pencil,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -78,11 +80,97 @@ const detailId = computed(() =>
 const isDetailView = computed(() => detailId.value !== null)
 
 const canCreatePR = computed(() =>
-  authStore.hasAnyRole(['End-user', 'Procurement Staff', 'System Administrator']),
+  authStore.hasAnyRole(['End-user', 'Unit Head', 'Procurement Staff', 'System Administrator']),
+)
+const isUnitHead = computed(() => authStore.hasRole('Unit Head'))
+const canCreateProject = computed(() =>
+  authStore.hasAnyRole([
+    'Procurement Staff',
+    'Bids and Awards Committee Secretariat',
+    'System Administrator',
+  ]),
 )
 const canUnitHeadAct = computed(() =>
   authStore.hasAnyRole(['Unit Head', 'System Administrator']),
 )
+
+// Edit PR Modal (for Draft / Returned PRs)
+const showEditPRModal = ref(false)
+const editPurpose = ref('')
+const editItems = ref<
+  {
+    appItemId: number
+    itemDescription: string
+    unit: string
+    estimatedUnitCost: number
+    quantity: number
+    maxAllowed: number
+  }[]
+>([])
+const isLoadingEditBalances = ref(false)
+
+async function openEditPRModal(): Promise<void> {
+  if (!detail.value) return
+  editPurpose.value = detail.value.purpose
+  editItems.value = detail.value.items.map((item) => ({
+    appItemId: item.appItemId,
+    itemDescription: item.itemDescription,
+    unit: item.unit,
+    estimatedUnitCost: item.estimatedUnitCost,
+    quantity: item.quantity,
+    maxAllowed: item.quantity,
+  }))
+  showEditPRModal.value = true
+  isLoadingEditBalances.value = true
+  try {
+    const balances = await purchaseRequestApiService.getApprovedAPPItems(detail.value.appId)
+    const balanceMap = new Map(balances.map((b) => [b.appItemId, b.remainingQuantity]))
+    editItems.value = editItems.value.map((row) => ({
+      ...row,
+      maxAllowed: row.quantity + (balanceMap.get(row.appItemId) ?? 0),
+    }))
+  } catch {
+    // Keep existing quantities as max fallback if balance lookup fails
+  } finally {
+    isLoadingEditBalances.value = false
+  }
+}
+
+function requestSaveEditPR(): void {
+  if (!detail.value) return
+  if (!editPurpose.value.trim()) {
+    errorMessage.value = 'Purpose / Remarks is required.'
+    return
+  }
+  const validItems = editItems.value.filter((i) => i.quantity > 0)
+  if (validItems.length === 0) {
+    errorMessage.value = 'At least one item with quantity greater than 0 is required.'
+    return
+  }
+  const overLimit = validItems.find((i) => i.quantity > i.maxAllowed)
+  if (overLimit) {
+    errorMessage.value = `Quantity for "${overLimit.itemDescription}" exceeds remaining Approved APP balance (${overLimit.maxAllowed} ${overLimit.unit}).`
+    return
+  }
+
+  const prId = detail.value.purchaseRequestId
+  const prNo = detail.value.prNumber
+  showEditPRModal.value = false
+  requestSimpleAction(
+    'Confirm Purchase Request Changes',
+    `Save updated Purpose and item quantities for ${prNo}?`,
+    'Confirm & Save Changes',
+    () =>
+      purchaseRequestApiService.update(prId, {
+        purpose: editPurpose.value.trim(),
+        items: validItems.map((i) => ({
+          appItemId: i.appItemId,
+          quantity: i.quantity,
+        })),
+      }),
+    `${prNo} updated successfully. You may now submit it.`,
+  )
+}
 const canCertifyALOBS = computed(() =>
   authStore.hasAnyRole(['PBDC', 'Chief Administrative Officer', 'System Administrator']),
 )
@@ -577,9 +665,23 @@ onMounted(() => {
                 <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold" :class="getPRStatusBadge(detail.status)">
                   {{ detail.status }}
                 </span>
+                <span
+                  v-if="detail.appType === 'Indicative'"
+                  class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900"
+                >
+                  EPA · Indicative APP (Short of Award)
+                </span>
+                <RouterLink
+                  v-if="detail.linkedProjectId && detail.linkedProjectCode"
+                  :to="{ name: 'procurement-project-detail', params: { id: detail.linkedProjectId } }"
+                  class="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  <FolderKanban :size="12" />
+                  Linked Project: {{ detail.linkedProjectCode }}
+                </RouterLink>
               </div>
               <p class="mt-1 text-xs text-slate-500">
-                Linked Approved APP: <strong class="text-slate-800">{{ detail.appReference }}</strong> (FY {{ detail.planningYear }}) ·
+                Linked Approved APP: <strong class="text-slate-800">{{ detail.appReference }}</strong> ({{ detail.appType }} · FY {{ detail.planningYear }}) ·
                 {{ detail.departmentName }}<span v-if="detail.sectionName"> — {{ detail.sectionName }}</span>
               </p>
             </div>
@@ -618,8 +720,30 @@ onMounted(() => {
             </li>
           </ol>
 
+          <div
+            v-if="detail.appType === 'Indicative'"
+            class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+          >
+            <AlertCircle :size="15" class="mt-0.5 shrink-0 text-amber-700" />
+            <div>
+              <strong>Early Procurement Activity (EPA — Indicative APP):</strong>
+              Under RA 12009 / GPPB rules, procurement may proceed <em>short of award</em> pending GAA / Final APP approval.
+            </div>
+          </div>
+
           <!-- Role-Based Action Bar -->
           <div class="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 pt-4">
+            <button
+              v-if="canCreatePR && (detail.status === 'Draft' || detail.status === 'Returned by Unit Head' || detail.status === 'Returned by Budget')"
+              type="button"
+              :disabled="isActing"
+              class="drmc-btn-secondary px-4 py-2 text-xs sm:text-sm"
+              @click="openEditPRModal"
+            >
+              <Pencil :size="15" />
+              Edit PR Details
+            </button>
+
             <button
               v-if="canCreatePR && (detail.status === 'Draft' || detail.status === 'Returned by Unit Head' || detail.status === 'Returned by Budget')"
               type="button"
@@ -628,16 +752,29 @@ onMounted(() => {
               @click="
                 requestSimpleAction(
                   'Submit Purchase Request',
-                  `Submit ${detail.prNumber} (${formatPHP(detail.totalEstimatedCost)}) for Unit Head approval?`,
+                  isUnitHead
+                    ? `Submit ${detail.prNumber} (${formatPHP(detail.totalEstimatedCost)}) directly for Budget / ALOBS Certification (recording you as Unit Head)?`
+                    : `Submit ${detail.prNumber} (${formatPHP(detail.totalEstimatedCost)}) for Unit Head approval?`,
                   'Confirm & Submit',
                   () => purchaseRequestApiService.submit(detail!.purchaseRequestId),
-                  `${detail.prNumber} submitted for Unit Head approval.`,
+                  isUnitHead
+                    ? `${detail.prNumber} endorsed by Unit Head and forwarded for ALOBS certification.`
+                    : `${detail.prNumber} submitted for Unit Head approval.`,
                 )
               "
             >
               <Send :size="15" />
-              Submit for Unit Head Approval
+              {{ isUnitHead ? 'Submit Directly for ALOBS' : 'Submit for Unit Head Approval' }}
             </button>
+
+            <RouterLink
+              v-if="detail.status === 'Approved' && !detail.linkedProjectId && canCreateProject"
+              :to="{ name: 'procurement-projects' }"
+              class="drmc-btn-primary px-4 py-2 text-xs sm:text-sm"
+            >
+              <FolderKanban :size="15" />
+              Convert to Procurement Project
+            </RouterLink>
 
             <template v-if="canUnitHeadAct && detail.status === 'For Unit Head Approval'">
               <button
@@ -838,6 +975,69 @@ onMounted(() => {
       @close="showCreateModal = false"
       @created="handlePRCreated"
     />
+
+    <!-- Edit PR Modal (Draft / Returned) -->
+    <div
+      v-if="showEditPRModal"
+      class="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+      @click.self="showEditPRModal = false"
+    >
+      <div class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div>
+            <h3 class="text-lg font-bold text-slate-900">Edit Purchase Request</h3>
+            <p class="text-xs text-slate-500">Update the Purpose or adjust item quantities within the Approved APP balance.</p>
+          </div>
+          <button type="button" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100" @click="showEditPRModal = false">
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="flex-1 space-y-4 overflow-y-auto p-6 text-sm">
+          <div>
+            <label class="mb-1 block text-xs font-semibold text-slate-700">Purpose / Remarks <span class="text-red-500">*</span></label>
+            <textarea v-model="editPurpose" rows="2" maxlength="1000" class="drmc-input text-sm" />
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-semibold text-slate-700">Requested Items</label>
+              <span v-if="isLoadingEditBalances" class="text-[11px] text-slate-400">Checking APP balances...</span>
+            </div>
+
+            <div
+              v-for="row in editItems"
+              :key="row.appItemId"
+              class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3"
+            >
+              <div class="min-w-0 flex-1">
+                <p class="font-semibold text-slate-900">{{ row.itemDescription }}</p>
+                <p class="text-[11px] text-slate-500">
+                  {{ formatPHP(row.estimatedUnitCost) }} / {{ row.unit }} · Max available in APP: <strong>{{ row.maxAllowed }} {{ row.unit }}</strong>
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <input
+                  v-model.number="row.quantity"
+                  type="number"
+                  min="0"
+                  :max="row.maxAllowed"
+                  step="1"
+                  class="drmc-input w-24 text-right text-sm font-semibold tabular-nums"
+                />
+                <span class="text-xs text-slate-500">{{ row.unit }}</span>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-500">Set an item's quantity to 0 to remove it from this Purchase Request.</p>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
+          <button type="button" class="drmc-btn-secondary" @click="showEditPRModal = false">Cancel</button>
+          <button type="button" class="drmc-btn-primary" @click="requestSaveEditPR">Save Changes</button>
+        </div>
+      </div>
+    </div>
 
     <!-- ALOBS Certification Modal -->
     <div

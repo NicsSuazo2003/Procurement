@@ -26,6 +26,7 @@ public sealed class PurchaseRequestListDto
     public string PRNumber { get; set; } = string.Empty;
     public int APPId { get; set; }
     public string APPReference { get; set; } = string.Empty;
+    public string APPType { get; set; } = "Indicative";
     public int PlanningYearId { get; set; }
     public int PlanningYear { get; set; }
     public int DepartmentId { get; set; }
@@ -62,6 +63,9 @@ public sealed class PurchaseRequestDetailDto
     public string PRNumber { get; set; } = string.Empty;
     public int APPId { get; set; }
     public string APPReference { get; set; } = string.Empty;
+    public string APPType { get; set; } = "Indicative";
+    public int? LinkedProjectId { get; set; }
+    public string? LinkedProjectCode { get; set; }
     public int PlanningYearId { get; set; }
     public int PlanningYear { get; set; }
     public int DepartmentId { get; set; }
@@ -112,6 +116,12 @@ public sealed class CreatePurchaseRequestItemRequest
 {
     public int APPItemId { get; set; }
     public decimal Quantity { get; set; }
+}
+
+public sealed class UpdatePurchaseRequestRequest
+{
+    public string Purpose { get; set; } = string.Empty;
+    public List<CreatePurchaseRequestItemRequest> Items { get; set; } = [];
 }
 
 public sealed class CertifyALOBSRequest

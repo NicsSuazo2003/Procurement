@@ -5,6 +5,7 @@ import type {
   CreatePurchaseRequestPayload,
   PurchaseRequestDetail,
   PurchaseRequestListRecord,
+  UpdatePurchaseRequestPayload,
 } from '../models/purchase-request.types'
 
 export const purchaseRequestApiService = {
@@ -32,6 +33,13 @@ export const purchaseRequestApiService = {
   create(payload: CreatePurchaseRequestPayload): Promise<PurchaseRequestDetail> {
     return apiRequest<PurchaseRequestDetail>('/PurchaseRequests', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  update(id: number, payload: UpdatePurchaseRequestPayload): Promise<PurchaseRequestDetail> {
+    return apiRequest<PurchaseRequestDetail>(`/PurchaseRequests/${id}`, {
+      method: 'PUT',
       body: JSON.stringify(payload),
     })
   },

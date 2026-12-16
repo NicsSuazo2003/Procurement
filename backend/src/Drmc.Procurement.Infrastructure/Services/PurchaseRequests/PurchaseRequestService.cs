@@ -123,6 +123,7 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
                 PRNumber = pr.PRNumber,
                 APPId = pr.APPId,
                 APPReference = pr.APP.APPReference,
+                APPType = pr.APP.APPType,
                 PlanningYearId = pr.PlanningYearId,
                 PlanningYear = pr.PlanningYear.Year,
                 DepartmentId = pr.DepartmentId,
@@ -168,7 +169,24 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
             query = query.Where(pr => pr.SectionId == sectionId.Value);
 
         var pr = await query.FirstOrDefaultAsync(cancellationToken);
-        return pr is null ? null : MapDetail(pr);
+        if (pr is null) return null;
+
+        var dto = MapDetail(pr);
+        var linked = await context.ProcurementProjectPurchaseRequests
+            .AsNoTracking()
+            .Where(l =>
+                l.PurchaseRequestId == pr.PurchaseRequestId &&
+                l.ProcurementProject.Status != ProcurementProjectStatuses.Cancelled)
+            .Select(l => new { l.ProcurementProjectId, l.ProcurementProject.ProjectCode })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (linked != null)
+        {
+            dto.LinkedProjectId = linked.ProcurementProjectId;
+            dto.LinkedProjectCode = linked.ProjectCode;
+        }
+
+        return dto;
     }
 
     public async Task<PurchaseRequestDetailDto> CreateAsync(
@@ -177,6 +195,7 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
         int? userDepartmentId,
         int? userSectionId,
         bool canCreateForAnyDepartment,
+        bool isUnitHead,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Purpose))
@@ -203,6 +222,12 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
         {
             throw new InvalidOperationException(
                 "No APP, No PR: Purchase Requests can only be created against an Approved APP.");
+        }
+
+        if (!string.Equals(app.PlanningYear.Status, "Open", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Planning Year FY {app.PlanningYear.Year} is closed. Purchase Requests cannot be created for a closed planning year.");
         }
 
         var balances = await GetApprovedAPPItemsWithBalanceAsync(request.APPId, cancellationToken);
@@ -249,6 +274,12 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
         var now = DateTime.UtcNow;
         var prNumber = $"PR-{app.PlanningYear.Year}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
 
+        var initialStatus = !request.SubmitImmediately
+            ? PurchaseRequestStatuses.Draft
+            : isUnitHead
+                ? PurchaseRequestStatuses.ForALOBSCertification
+                : PurchaseRequestStatuses.ForUnitHeadApproval;
+
         var pr = new PurchaseRequest
         {
             PRNumber = prNumber,
@@ -257,13 +288,13 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
             DepartmentId = targetDepartmentId,
             SectionId = targetSectionId,
             Purpose = request.Purpose.Trim(),
-            Status = request.SubmitImmediately
-                ? PurchaseRequestStatuses.ForUnitHeadApproval
-                : PurchaseRequestStatuses.Draft,
+            Status = initialStatus,
             TotalEstimatedCost = grandTotal,
             RequestedByUserId = userId,
             RequestedAt = now,
             SubmittedAt = request.SubmitImmediately ? now : null,
+            UnitHeadApprovedByUserId = request.SubmitImmediately && isUnitHead ? userId : null,
+            UnitHeadApprovedAt = request.SubmitImmediately && isUnitHead ? now : null,
             CreatedAt = now,
             UpdatedAt = now,
             Items = prItems
@@ -275,10 +306,108 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
         return (await GetByIdAsync(pr.PurchaseRequestId, null, null, cancellationToken))!;
     }
 
+    public async Task<PurchaseRequestDetailDto> UpdateAsync(
+        int id,
+        UpdatePurchaseRequestRequest request,
+        int userId,
+        int? departmentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Purpose))
+            throw new InvalidOperationException("Purpose / Remarks is required for a Purchase Request.");
+
+        if (request.Items is null || request.Items.Count == 0)
+            throw new InvalidOperationException("At least one Approved APP item is required.");
+
+        var query = context.PurchaseRequests
+            .Include(p => p.PlanningYear)
+            .Include(p => p.APP)
+            .Include(p => p.Items)
+            .Where(p => p.PurchaseRequestId == id);
+
+        if (departmentId.HasValue)
+            query = query.Where(p => p.DepartmentId == departmentId.Value);
+
+        var pr = await query.FirstOrDefaultAsync(cancellationToken)
+            ?? throw new KeyNotFoundException($"Purchase Request #{id} was not found.");
+
+        if (pr.Status is not (PurchaseRequestStatuses.Draft or PurchaseRequestStatuses.ReturnedByUnitHead or PurchaseRequestStatuses.ReturnedByBudget))
+        {
+            throw new InvalidOperationException(
+                $"Only Draft or Returned Purchase Requests can be edited (current status: {pr.Status}).");
+        }
+
+        if (!string.Equals(pr.PlanningYear.Status, "Open", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Planning Year FY {pr.PlanningYear.Year} is closed and cannot be modified.");
+        }
+
+        // Compute remaining balances adding back this PR's current quantities
+        var currentQtyByAppItem = pr.Items
+            .GroupBy(i => i.APPItemId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+
+        var balances = await GetApprovedAPPItemsWithBalanceAsync(pr.APPId, cancellationToken);
+        var balanceMap = balances.ToDictionary(b => b.APPItemId);
+
+        var grouped = request.Items
+            .GroupBy(i => i.APPItemId)
+            .Select(g => new { APPItemId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .ToList();
+
+        var newItems = new List<PurchaseRequestItem>();
+        decimal grandTotal = 0m;
+
+        foreach (var line in grouped)
+        {
+            if (line.Quantity <= 0)
+                throw new InvalidOperationException("Requested quantity must be greater than zero.");
+
+            if (!balanceMap.TryGetValue(line.APPItemId, out var appItem))
+                throw new InvalidOperationException($"APP item #{line.APPItemId} does not belong to {pr.APP.APPReference}.");
+
+            var availableForThisPr =
+                appItem.RemainingQuantity + currentQtyByAppItem.GetValueOrDefault(line.APPItemId, 0m);
+
+            if (line.Quantity > availableForThisPr)
+            {
+                throw new InvalidOperationException(
+                    $"Requested quantity ({line.Quantity:N2}) for '{appItem.ItemDescription}' exceeds the remaining Approved APP balance ({availableForThisPr:N2} {appItem.Unit}).");
+            }
+
+            var lineTotal = Math.Round(line.Quantity * appItem.EstimatedUnitCost, 2, MidpointRounding.AwayFromZero);
+            grandTotal += lineTotal;
+
+            newItems.Add(new PurchaseRequestItem
+            {
+                PurchaseRequestId = pr.PurchaseRequestId,
+                APPItemId = appItem.APPItemId,
+                StockNo = appItem.StockNo,
+                Unit = appItem.Unit,
+                ItemDescription = appItem.ItemDescription,
+                ModeOfProcurement = appItem.ModeOfProcurement,
+                Quantity = line.Quantity,
+                EstimatedUnitCost = appItem.EstimatedUnitCost,
+                EstimatedTotalCost = lineTotal
+            });
+        }
+
+        context.PurchaseRequestItems.RemoveRange(pr.Items);
+        pr.Items = newItems;
+        pr.Purpose = request.Purpose.Trim();
+        pr.TotalEstimatedCost = grandTotal;
+        pr.UpdatedAt = DateTime.UtcNow;
+
+        await context.SaveChangesAsync(cancellationToken);
+        return (await GetByIdAsync(id, null, null, cancellationToken))!;
+    }
+
     public async Task<PurchaseRequestDetailDto> SubmitAsync(
         int id,
         int userId,
         int? departmentId,
+        bool isUnitHead,
         CancellationToken cancellationToken = default)
     {
         var pr = await LoadForActionAsync(id, departmentId, cancellationToken);
@@ -288,10 +417,21 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
                 $"Only Draft or Returned Purchase Requests can be submitted (current status: {pr.Status}).");
         }
 
-        pr.Status = PurchaseRequestStatuses.ForUnitHeadApproval;
+        var now = DateTime.UtcNow;
+        if (isUnitHead)
+        {
+            pr.Status = PurchaseRequestStatuses.ForALOBSCertification;
+            pr.UnitHeadApprovedByUserId = userId;
+            pr.UnitHeadApprovedAt = now;
+        }
+        else
+        {
+            pr.Status = PurchaseRequestStatuses.ForUnitHeadApproval;
+        }
+
         pr.ReturnReason = null;
-        pr.SubmittedAt = DateTime.UtcNow;
-        pr.UpdatedAt = DateTime.UtcNow;
+        pr.SubmittedAt = now;
+        pr.UpdatedAt = now;
 
         await context.SaveChangesAsync(cancellationToken);
         return (await GetByIdAsync(id, null, null, cancellationToken))!;
@@ -496,6 +636,7 @@ public sealed class PurchaseRequestService(ApplicationDbContext context) : IPurc
         PRNumber = pr.PRNumber,
         APPId = pr.APPId,
         APPReference = pr.APP.APPReference,
+        APPType = pr.APP.APPType,
         PlanningYearId = pr.PlanningYearId,
         PlanningYear = pr.PlanningYear.Year,
         DepartmentId = pr.DepartmentId,
