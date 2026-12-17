@@ -2422,6 +2422,17 @@ function formatHistoricalText(value: string | null): string {
             <div class="ppmp-signature-role">[Head of the End-User or Implementing Unit]</div>
             <div class="ppmp-signature-date">Date : ____________</div>
           </div>
+
+          <div class="ppmp-signature-col">
+            <div class="ppmp-signature-label">Noted by:</div>
+            <div class="ppmp-signature-name">&nbsp;</div>
+            <div class="ppmp-signature-line"></div>
+            <div class="ppmp-signature-role">Signature over Printed Name</div>
+            <div class="ppmp-signature-line ppmp-signature-line--spaced"></div>
+            <div class="ppmp-signature-role">Designation</div>
+            <div class="ppmp-signature-role">[Division Head]</div>
+            <div class="ppmp-signature-date">Date : ____________</div>
+          </div>
         </div>
       </section>
     </template>
@@ -3194,9 +3205,9 @@ function formatHistoricalText(value: string | null): string {
 /* SIGNATURES */
 .ppmp-signatures {
   display: grid;
-  grid-template-columns: 260px 260px;
-  gap: 80px;
-  padding: 18px 0 8px 32px;
+  grid-template-columns: repeat(3, minmax(200px, 1fr));
+  gap: 40px;
+  padding: 18px 24px 8px 24px;
   font-size: 8.5pt;
 }
 

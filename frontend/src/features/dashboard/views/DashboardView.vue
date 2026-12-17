@@ -18,6 +18,11 @@ import {
 
 import { useAuthStore } from '@/stores/auth'
 import { useAppApprovalsStore } from '@/stores/app-approvals'
+import { useUnitHeadApprovalsStore } from '@/stores/unit-head-approvals'
+import { useProcurementReviewCountStore } from '@/stores/procurement-review-count'
+import { usePurchaseRequestApprovalsStore } from '@/stores/purchase-request-approvals'
+import { useProcurementProjectApprovalsStore } from '@/stores/procurement-project-approvals'
+import { useProcurementExecutionApprovalsStore } from '@/stores/procurement-execution-approvals'
 import { ppmpApiService } from '@/features/ppmp-app/services/ppmpApiService'
 import { countStatuses } from '@/shared/utilities/ppmpUiHelpers'
 import type { PPMPListApi } from '@/features/ppmp-app/models/ppmp-api.types'
@@ -25,6 +30,82 @@ import type { PPMPListApi } from '@/features/ppmp-app/models/ppmp-api.types'
 const router = useRouter()
 const authStore = useAuthStore()
 const appApprovals = useAppApprovalsStore()
+const unitHeadApprovals = useUnitHeadApprovalsStore()
+const procurementReview = useProcurementReviewCountStore()
+const prApprovals = usePurchaseRequestApprovalsStore()
+const projectApprovals = useProcurementProjectApprovalsStore()
+const executionApprovals = useProcurementExecutionApprovalsStore()
+
+const myPendingActions = computed(() => {
+  const items: { label: string; count: number; to: string; hint: string }[] = []
+
+  if (authStore.hasRole('Unit Head') && unitHeadApprovals.pendingCount > 0) {
+    items.push({
+      label: 'PPMPs to Approve',
+      count: unitHeadApprovals.pendingCount,
+      to: '/unit-head/ppmp-approvals',
+      hint: 'Unit Head sign-off',
+    })
+  }
+  if (authStore.hasRole('Procurement Staff') && procurementReview.pendingCount > 0) {
+    items.push({
+      label: 'PPMPs to Review',
+      count: procurementReview.pendingCount,
+      to: '/procurement-review',
+      hint: 'Procurement verification',
+    })
+  }
+  if (authStore.hasRole('PBDC') && appApprovals.pendingPbdcCount > 0) {
+    items.push({
+      label: 'PPMPs for PBDC / WFP',
+      count: appApprovals.pendingPbdcCount,
+      to: '/planning-lifecycle',
+      hint: 'Budget reconciliation',
+    })
+  }
+  if (appApprovals.actionableAppStatuses.size > 0 && appApprovals.pendingAppCount > 0) {
+    items.push({
+      label: 'APPs Awaiting Sign-Off',
+      count: appApprovals.pendingAppCount,
+      to: '/app',
+      hint: 'Annual Procurement Plan',
+    })
+  }
+  if (prApprovals.actionableStatuses.size > 0 && prApprovals.pendingCount > 0) {
+    items.push({
+      label: 'Purchase Requests (PR)',
+      count: prApprovals.pendingCount,
+      to: '/purchase-requests',
+      hint: 'Approval / ALOBS Fund Check',
+    })
+  }
+  if (projectApprovals.canActOnProjects && projectApprovals.pendingCount > 0) {
+    items.push({
+      label: 'Procurement Projects',
+      count: projectApprovals.pendingCount,
+      to: '/procurement-projects',
+      hint: 'Pre-Procurement / Mandatory Review',
+    })
+  }
+  if (executionApprovals.actionableStatuses.size > 0 && executionApprovals.pendingCount > 0) {
+    items.push({
+      label: 'Bidding & Canvassing',
+      count: executionApprovals.pendingCount,
+      to: '/procurement-execution',
+      hint: 'Abstract / BAC Resolution / NOA',
+    })
+  }
+  if (authStore.hasRole('End-user') && appApprovals.pendingReturnedPpmpCount > 0) {
+    items.push({
+      label: 'Returned PPMPs to Fix',
+      count: appApprovals.pendingReturnedPpmpCount,
+      to: '/ppmp',
+      hint: 'Needs your revision',
+    })
+  }
+
+  return items
+})
 
 const ppmpRecords = ref<PPMPListApi[]>([])
 const summary = ref({
@@ -58,6 +139,54 @@ const isExecutiveOversight = computed(() =>
     'Medical Center Chief',
   ]),
 )
+
+const showRecentPpmpTable = computed(() =>
+  isProcurementOrAdmin.value ||
+  isUnitHead.value ||
+  isPBDC.value ||
+  authStore.hasRole('End-user'),
+)
+
+const dashboardSubtitle = computed(() => {
+  if (isProcurementOrAdmin.value) {
+    return 'Monitor PPMP reviews, APP consolidation, Purchase Requests, and Bidding progress across the hospital.'
+  }
+  if (isUnitHead.value) {
+    return 'Review and approve your unit’s PPMPs and Purchase Requests before they proceed to Procurement and Budget.'
+  }
+  if (isPBDC.value) {
+    return 'Reconcile reviewed PPMPs against the hospital WFP and certify fund availability (ALOBS) for Purchase Requests.'
+  }
+  if (authStore.hasRole('Chief Administrative Officer')) {
+    return 'Review Prepared APPs for CAO recommendation and certify ALOBS for Purchase Requests.'
+  }
+  if (authStore.hasAnyRole(['Head of the Procuring Entity', 'Medical Center Chief'])) {
+    return 'Approve Annual Procurement Plans (APP), ALOBS-certified Purchase Requests, and Notices of Award (NOA).'
+  }
+  if (authStore.hasAnyRole(['Bids and Awards Committee Chairperson', 'BAC'])) {
+    return 'Endorse Annual Procurement Plans, oversee Procurement Projects, and approve BAC Resolutions.'
+  }
+  if (authStore.hasRole('Bids and Awards Committee Secretariat')) {
+    return 'Consolidate Annual Procurement Plans, manage Procurement Projects, and coordinate Bidding & Canvassing.'
+  }
+  return 'Track your unit’s PPMP submissions, revisions, and Purchase Requests.'
+})
+
+const primaryActionButton = computed<{ label: string; to: RouteLocationRaw }>(() => {
+  if (isProcurementOrAdmin.value) {
+    return { label: 'All PPMPs', to: '/ppmp' }
+  }
+  if (isUnitHead.value) {
+    return { label: 'Approval Queue', to: '/unit-head/ppmp-approvals' }
+  }
+  if (isPBDC.value) {
+    return { label: 'PBDC Reconciliation', to: '/planning-lifecycle' }
+  }
+  if (isExecutiveOversight.value) {
+    return { label: 'Annual Procurement Plans', to: '/app' }
+  }
+  return { label: 'My PPMPs', to: '/ppmp' }
+})
 
 interface DashboardSummaryCard {
   title: string
@@ -190,17 +319,8 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
     const awaitingPbdc = countStatuses(byStatus, ['Reviewed'])
     const returnedPbdc = countStatuses(byStatus, ['Returned by PBDC'])
     const approvedPbdc = countStatuses(byStatus, ['Approved by PBDC', 'Included in APP'])
+    const awaitingAlobs = prApprovals.pendingCount
     return [
-      {
-        title: 'Total PPMPs',
-        value: total,
-        subtitle: 'Across accessible planning years',
-        badge: null,
-        icon: ClipboardList,
-        iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
-        accentBorder: 'hover:border-blue-300',
-        to: '/ppmp',
-      },
       {
         title: 'Awaiting PBDC Reconciliation',
         value: awaitingPbdc,
@@ -211,6 +331,17 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         iconBg: 'bg-amber-50 text-amber-600 ring-amber-600/10',
         accentBorder: 'hover:border-amber-300',
         to: '/planning-lifecycle',
+      },
+      {
+        title: 'PRs Awaiting ALOBS',
+        value: awaitingAlobs,
+        subtitle: 'Purchase Requests waiting for Budget fund certification',
+        badge: awaitingAlobs > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+        icon: FileText,
+        iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
+        accentBorder: 'hover:border-blue-300',
+        to: '/purchase-requests',
       },
       {
         title: 'Returned by PBDC',
@@ -230,13 +361,12 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         icon: CheckCircle2,
         iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
         accentBorder: 'hover:border-emerald-300',
-        to: '/ppmp',
+        to: '/planning-lifecycle',
       },
     ]
   }
 
   if (isExecutiveOversight.value) {
-    const pbdcApproved = countStatuses(byStatus, ['Approved by PBDC'])
     const inApp = countStatuses(byStatus, ['Included in APP'])
     const pendingAppSignOff = appApprovals.pendingAppCount
     const appActionSubtitle = authStore.hasRole('Chief Administrative Officer')
@@ -246,7 +376,8 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         : authStore.hasAnyRole(['Bids and Awards Committee Chairperson', 'BAC'])
           ? 'CAO-recommended APPs awaiting BAC Chair endorsement'
           : 'Recommended APPs awaiting HoPE / MCC final approval'
-    return [
+
+    const cards: DashboardSummaryCard[] = [
       {
         title: 'Awaiting Your APP Sign-off',
         value: pendingAppSignOff,
@@ -258,37 +389,66 @@ const summaryCards = computed<DashboardSummaryCard[]>(() => {
         accentBorder: 'hover:border-amber-300',
         to: '/app',
       },
-      {
-        title: 'Total PPMPs',
-        value: total,
-        subtitle: 'Across accessible planning years',
-        badge: null,
+    ]
+
+    if (prApprovals.actionableStatuses.size > 0) {
+      cards.push({
+        title: 'Purchase Requests Pending',
+        value: prApprovals.pendingCount,
+        subtitle: authStore.hasRole('Chief Administrative Officer')
+          ? 'PRs awaiting ALOBS fund certification'
+          : 'ALOBS-certified PRs awaiting HoPE approval',
+        badge: prApprovals.pendingCount > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+        icon: FileText,
+        iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
+        accentBorder: 'hover:border-blue-300',
+        to: '/purchase-requests',
+      })
+    }
+
+    if (projectApprovals.canActOnProjects) {
+      cards.push({
+        title: 'Procurement Projects',
+        value: projectApprovals.pendingCount,
+        subtitle: 'Projects awaiting Pre-Procurement or Mandatory Review',
+        badge: projectApprovals.pendingCount > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
         icon: ClipboardList,
         iconBg: 'bg-blue-50 text-blue-600 ring-blue-600/10',
         accentBorder: 'hover:border-blue-300',
-        to: '/ppmp',
-      },
-      {
-        title: 'PBDC Approved',
-        value: pbdcApproved,
-        subtitle: 'Budget-aligned PPMPs ready for APP inclusion',
-        badge: null,
+        to: '/procurement-projects',
+      })
+    }
+
+    if (executionApprovals.actionableStatuses.size > 0) {
+      cards.push({
+        title: 'Bidding & Canvassing',
+        value: executionApprovals.pendingCount,
+        subtitle: authStore.hasAnyRole(['Head of the Procuring Entity', 'Medical Center Chief'])
+          ? 'Awards awaiting HoPE Notice of Award (NOA)'
+          : 'Active bidding / canvassing awaiting your action',
+        badge: executionApprovals.pendingCount > 0 ? 'Action needed' : null,
+        badgeColor: 'bg-amber-50 text-amber-800 ring-amber-600/20',
         icon: CheckCircle2,
         iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-600/10',
         accentBorder: 'hover:border-emerald-300',
-        to: '/app',
-      },
-      {
-        title: 'Included in APP',
-        value: inApp,
-        subtitle: 'Consolidated into Annual Procurement Plans',
-        badge: null,
-        icon: Layers,
-        iconBg: 'bg-teal-50 text-teal-700 ring-teal-600/10',
-        accentBorder: 'hover:border-teal-300',
-        to: '/app',
-      },
-    ]
+        to: '/procurement-execution',
+      })
+    }
+
+    cards.push({
+      title: 'PPMPs Consolidated in APP',
+      value: inApp,
+      subtitle: 'Unit plans already included in Annual Procurement Plans',
+      badge: null,
+      icon: Layers,
+      iconBg: 'bg-teal-50 text-teal-700 ring-teal-600/10',
+      accentBorder: 'hover:border-teal-300',
+      to: '/app',
+    })
+
+    return cards
   }
 
   // End-user / Unit Coordinator: only cards relevant to their own unit's PPMPs.
@@ -447,6 +607,11 @@ async function loadDashboardData(isManualRefresh = false): Promise<void> {
       ppmpApiService.getSummary(),
       ppmpApiService.getPaged({ page: 1, pageSize: 5 }),
       appApprovals.refresh(),
+      unitHeadApprovals.refresh(),
+      procurementReview.refresh(),
+      prApprovals.refresh(),
+      projectApprovals.refresh(),
+      executionApprovals.refresh(),
     ])
 
     summary.value = {
@@ -478,6 +643,10 @@ function handleRowClick(ppmpId: string | number) {
 }
 
 function handleViewAll() {
+  if (isPBDC.value && !isProcurementOrAdmin.value) {
+    void router.push({ name: 'planning-lifecycle' })
+    return
+  }
   void router.push({ name: 'ppmp' })
 }
 
@@ -490,10 +659,10 @@ onMounted(() => loadDashboardData(false))
     <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-          Procurement Planning Dashboard
+          Procurement Dashboard
         </h1>
         <p class="mt-1 text-sm text-slate-500">
-          Monitor Project Procurement Management Plan (PPMP) submissions and review progress.
+          {{ dashboardSubtitle }}
         </p>
       </div>
 
@@ -518,16 +687,66 @@ onMounted(() => loadDashboardData(false))
           <span>Refresh</span>
         </button>
 
-        <button
-          type="button"
+        <RouterLink
+          :to="primaryActionButton.to"
           class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-slate-800"
-          @click="handleViewAll"
         >
-          <span>All PPMPs</span>
+          <span>{{ primaryActionButton.label }}</span>
           <ArrowUpRight :size="16" />
-        </button>
+        </RouterLink>
       </div>
     </header>
+
+    <!-- WHAT NEEDS YOUR ACTION TODAY (ALL PHASES: PPMP, APP, PR, PROJECTS, BIDDING) -->
+    <section
+      v-if="!isLoading"
+      class="rounded-2xl border p-4 sm:p-5"
+      :class="
+        myPendingActions.length > 0
+          ? 'border-amber-300 bg-amber-50/80'
+          : 'border-emerald-200 bg-emerald-50/60'
+      "
+    >
+      <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h2
+            class="text-sm font-bold"
+            :class="myPendingActions.length > 0 ? 'text-amber-950' : 'text-emerald-950'"
+          >
+            {{
+              myPendingActions.length > 0
+                ? 'What Needs Your Action Today'
+                : 'You are all caught up!'
+            }}
+          </h2>
+          <p
+            class="mt-0.5 text-xs"
+            :class="myPendingActions.length > 0 ? 'text-amber-900/90' : 'text-emerald-800'"
+          >
+            {{
+              myPendingActions.length > 0
+                ? 'Click any button below to go straight to items waiting for your review or approval.'
+                : 'No pending approvals or revisions are currently waiting for your role.'
+            }}
+          </p>
+        </div>
+
+        <div v-if="myPendingActions.length > 0" class="flex flex-wrap items-center gap-2">
+          <RouterLink
+            v-for="action in myPendingActions"
+            :key="action.to + action.label"
+            :to="action.to"
+            class="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-2xs transition hover:border-brand-500 hover:bg-brand-50/50"
+          >
+            <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-extrabold text-slate-950 tabular-nums">
+              {{ action.count }}
+            </span>
+            <span>{{ action.label }}</span>
+            <ChevronRight :size="14" class="text-slate-400" />
+          </RouterLink>
+        </div>
+      </div>
+    </section>
 
     <!-- SUMMARY KPI CARDS -->
     <section aria-label="PPMP Summary Metrics">
@@ -612,8 +831,11 @@ onMounted(() => loadDashboardData(false))
       </div>
     </section>
 
-    <!-- RECENT PPMP SUBMISSIONS -->
-    <section class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs">
+    <!-- RECENT PPMP SUBMISSIONS (hidden for executive roles that act on APPs/PRs/Bidding rather than raw unit PPMPs) -->
+    <section
+      v-if="showRecentPpmpTable"
+      class="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs"
+    >
       <!-- Table Card Header -->
       <div class="flex flex-col gap-2 border-b border-slate-200/80 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>

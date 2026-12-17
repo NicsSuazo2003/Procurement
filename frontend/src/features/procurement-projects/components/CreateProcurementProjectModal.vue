@@ -41,9 +41,9 @@ const totalABC = computed(() =>
 )
 
 const preProcThreshold = computed(() => {
-  if (projectClassification.value === 'Infrastructure') return 5_000_000
-  if (projectClassification.value === 'Consulting Services') return 1_000_000
-  return 2_000_000
+  if (projectClassification.value === 'Infrastructure') return 10_000_000
+  if (projectClassification.value === 'Consulting Services') return 2_000_000
+  return 5_000_000
 })
 
 const executionTrack = computed<'Competitive Bidding' | 'Alternative Mode'>(() => {
@@ -310,9 +310,9 @@ watch(
                 Classification (RA 12009 Threshold)
               </label>
               <select v-model="projectClassification" class="drmc-input bg-white text-sm">
-                <option value="Goods">Goods (Pre-Proc Mandatory &gt; ₱2,000,000)</option>
-                <option value="Infrastructure">Infrastructure (Pre-Proc Mandatory &gt; ₱5,000,000)</option>
-                <option value="Consulting Services">Consulting Services (Pre-Proc Mandatory &gt; ₱1,000,000)</option>
+                <option value="Goods">Goods (Pre-Proc Mandatory &gt; ₱5,000,000)</option>
+                <option value="Infrastructure">Infrastructure (Pre-Proc Mandatory &gt; ₱10,000,000)</option>
+                <option value="Consulting Services">Consulting Services (Pre-Proc Mandatory &gt; ₱2,000,000)</option>
               </select>
             </div>
 

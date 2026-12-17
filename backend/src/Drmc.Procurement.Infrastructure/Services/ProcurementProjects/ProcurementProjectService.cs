@@ -11,9 +11,9 @@ public class ProcurementProjectService(ApplicationDbContext context) : IProcurem
     public static decimal GetPreProcurementThreshold(string classification) =>
         classification.Trim().ToLowerInvariant() switch
         {
-            "infrastructure" => 5_000_000m,
-            "consulting services" or "consulting" => 1_000_000m,
-            _ => 2_000_000m // Goods (RA 12009 / NGPA Sec. 20)
+            "infrastructure" => 10_000_000m,
+            "consulting services" or "consulting" => 2_000_000m,
+            _ => 5_000_000m // Goods (DRMC 2026 RA 12009 / HOP-SOP-PRO-002 & HOP-GL-PRO-006/008/009)
         };
 
     public static string ResolveExecutionTrack(string modeOfProcurement)

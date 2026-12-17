@@ -126,14 +126,45 @@ const prPendingCount = computed(() =>
   isPrActionRole.value ? prApprovals.pendingCount : 0,
 )
 
+const canAccessPpmpDirectory = computed(() =>
+  authStore.hasAnyRole([
+    'End-user',
+    'Unit Head',
+    'Procurement Staff',
+    'System Administrator',
+  ]),
+)
+
+const canAccessPurchaseRequests = computed(() =>
+  authStore.hasAnyRole([
+    'End-user',
+    'Unit Head',
+    'PBDC',
+    'Chief Administrative Officer',
+    'Head of the Procuring Entity',
+    'Medical Center Chief',
+    'Procurement Staff',
+    'Bids and Awards Committee Secretariat',
+    'System Administrator',
+  ]),
+)
+
 const canAccessProcurementProjects = computed(() =>
   authStore.hasAnyRole([
     'Procurement Staff',
     'Bids and Awards Committee Secretariat',
     'Bids and Awards Committee Chairperson',
     'BAC',
-    'Chief Administrative Officer',
-    'PBDC',
+    'System Administrator',
+  ]),
+)
+
+const canAccessBiddingExecution = computed(() =>
+  authStore.hasAnyRole([
+    'Procurement Staff',
+    'Bids and Awards Committee Secretariat',
+    'Bids and Awards Committee Chairperson',
+    'BAC',
     'Head of the Procuring Entity',
     'Medical Center Chief',
     'System Administrator',
@@ -191,13 +222,13 @@ const navSections = computed(() => [
     ],
   },
   {
-    title: 'Procurement Planning',
+    title: '1. Planning (PPMP → APP)',
     items: [
       {
         label: 'PPMP Submissions',
         to: '/ppmp',
         icon: ClipboardList,
-        visible: true,
+        visible: canAccessPpmpDirectory.value,
         badge: returnedPpmpCount.value,
         badgeAria: `${returnedPpmpCount.value} returned PPMP(s) needing your action`,
       },
@@ -237,11 +268,16 @@ const navSections = computed(() => [
         badge: appPendingCount.value,
         badgeAria: `${appPendingCount.value} APP(s) awaiting your sign-off`,
       },
+    ],
+  },
+  {
+    title: '2. Requisition & Bidding',
+    items: [
       {
         label: 'Purchase Requests (PR)',
         to: '/purchase-requests',
         icon: ClipboardList,
-        visible: true,
+        visible: canAccessPurchaseRequests.value,
         badge: prPendingCount.value,
         badgeAria: `${prPendingCount.value} Purchase Request(s) awaiting your action`,
       },
@@ -257,14 +293,14 @@ const navSections = computed(() => [
         label: 'Bidding & Canvassing',
         to: '/procurement-execution',
         icon: Gavel,
-        visible: canAccessProcurementProjects.value,
+        visible: canAccessBiddingExecution.value,
         badge: executionPendingCount.value,
         badgeAria: `${executionPendingCount.value} Bidding or Canvassing record(s) awaiting your action`,
       },
     ],
   },
   {
-    title: 'Catalogue & Configuration',
+    title: '3. Setup & Catalogue',
     items: [
       {
         label: 'Planning Year Setup',

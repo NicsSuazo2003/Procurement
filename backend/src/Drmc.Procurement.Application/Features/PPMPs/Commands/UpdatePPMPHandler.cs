@@ -188,10 +188,10 @@ public sealed class UpdatePPMPHandler(
 
             if (allocations.Any(allocation =>
                     allocation.Quantity <= 0 ||
-                    decimal.Round(allocation.Quantity, 2) != allocation.Quantity))
+                    decimal.Truncate(allocation.Quantity) != allocation.Quantity))
             {
                 throw new InvalidOperationException(
-                    "Team allocation quantities must be positive and have no more than two decimal places.");
+                    "Per DRMC HOP-GL-PRO-004, team allocation quantities must be positive whole numbers.");
             }
 
             if (allocations.Count > 0 &&
@@ -378,10 +378,15 @@ public sealed class UpdatePPMPHandler(
             throw new InvalidOperationException("Quantity must be greater than zero and unit price cannot be negative.");
         }
 
-        if (decimal.Round(request.Quantity, 2) != request.Quantity ||
-            decimal.Round(request.UnitPrice, 2) != request.UnitPrice)
+        if (decimal.Truncate(request.Quantity) != request.Quantity)
         {
-            throw new InvalidOperationException("Quantity and unit price must have no more than two decimal places.");
+            throw new InvalidOperationException(
+                "Per DRMC HOP-GL-PRO-004, PPMP item quantities must be whole numbers.");
+        }
+
+        if (decimal.Round(request.UnitPrice, 2) != request.UnitPrice)
+        {
+            throw new InvalidOperationException("Unit price must have no more than two decimal places.");
         }
 
         string itemCode;
@@ -479,9 +484,10 @@ public sealed class UpdatePPMPHandler(
             throw new InvalidOperationException("Section allocation quantities must be greater than zero.");
         }
 
-        if (request.SectionAllocations.Any(allocation => decimal.Round(allocation.Quantity, 2) != allocation.Quantity))
+        if (request.SectionAllocations.Any(allocation => decimal.Truncate(allocation.Quantity) != allocation.Quantity))
         {
-            throw new InvalidOperationException("Section allocation quantities must have no more than two decimal places.");
+            throw new InvalidOperationException(
+                "Per DRMC HOP-GL-PRO-004, section allocation quantities must be whole numbers.");
         }
 
         if (request.SectionAllocations.Sum(allocation => allocation.Quantity) != request.Quantity)

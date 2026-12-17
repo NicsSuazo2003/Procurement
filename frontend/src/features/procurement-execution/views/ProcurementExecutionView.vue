@@ -21,6 +21,9 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useProcurementExecutionApprovalsStore } from '@/stores/procurement-execution-approvals'
 import PPMPConfirmModal from '@/features/ppmp-app/components/PPMPConfirmModal.vue'
+import WorkflowProgressStepper, {
+  type WorkflowTrackerStep,
+} from '@/shared/components/WorkflowProgressStepper.vue'
 import { procurementExecutionApiService } from '../services/procurementExecutionApiService'
 import type {
   ProcurementExecutionDetail,
@@ -166,6 +169,60 @@ const winningBid = computed(() => {
   return detail.value.supplierBids.find(b => b.isLowestCalculatedResponsive) ?? null
 })
 
+function computeDRMC2026Guidance(
+  approvedBudget: number,
+  executionTrack: string,
+  modeOfProcurement: string,
+) {
+  const isBidding = executionTrack === 'Competitive Bidding'
+  const preBidMandatory = isBidding && approvedBudget >= 3_000_000
+  let postingRule = 'Posting exempt / optional (ABC ≤ ₱200,000)'
+  if (isBidding) {
+    postingRule =
+      approvedBudget > 3_000_000
+        ? '21 calendar days mandatory posting (ABC > ₱3M — PhilGEPS, website, social media & premises)'
+        : 'At least 7 calendar days mandatory posting (ABC ≤ ₱3M — PhilGEPS, website, social media & premises)'
+  } else if (approvedBudget > 200_000) {
+    postingRule =
+      'At least 3 calendar days mandatory posting (RFQ/RFP > ₱200,000 — PhilGEPS, website, social media & premises)'
+  }
+
+  const lowerMode = modeOfProcurement.toLowerCase()
+  const milestoneDays = isBidding
+    ? 136
+    : lowerMode.includes('direct contracting') || lowerMode.includes('repeat order')
+      ? 30
+      : 50
+
+  return {
+    preBidMandatory,
+    postingRule,
+    milestoneDays,
+  }
+}
+
+const detailGuidance = computed(() => {
+  if (!detail.value) return null
+  return computeDRMC2026Guidance(
+    detail.value.approvedBudget,
+    detail.value.executionTrack,
+    detail.value.modeOfProcurement,
+  )
+})
+
+const startSelectedProject = computed(() =>
+  readyProjects.value.find(p => p.procurementProjectId === startProjectId.value) ?? null,
+)
+
+const startGuidance = computed(() => {
+  if (!startSelectedProject.value) return null
+  return computeDRMC2026Guidance(
+    startSelectedProject.value.approvedBudget,
+    startSelectedProject.value.executionTrack,
+    startSelectedProject.value.modeOfProcurement,
+  )
+})
+
 function getStatusBadge(status: ProcurementExecutionStatus): string {
   switch (status) {
     case 'Awarded':
@@ -227,6 +284,125 @@ function openDetail(id: number): void {
 function backToList(): void {
   void router.push({ name: 'procurement-execution' })
 }
+
+const executionTracker = computed<{
+  steps: WorkflowTrackerStep[]
+  title: string
+  hint: string
+  tone: 'amber' | 'emerald' | 'rose' | 'blue'
+}>(() => {
+  const d = detail.value
+  if (!d) {
+    return { steps: [], title: '', hint: '', tone: 'blue' }
+  }
+  const s = d.status
+  const idx = getStageIndex(s)
+  const isFailed = s === 'Failed'
+
+  const stateFor = (stepNum: number): WorkflowTrackerStep['state'] => {
+    if (isFailed) return stepNum === Math.max(1, idx) ? 'failed' : stepNum < idx ? 'done' : 'upcoming'
+    if (s === 'Awarded') return 'done'
+    if (idx > stepNum) return 'done'
+    if (idx === stepNum) return 'current'
+    return 'upcoming'
+  }
+
+  const steps: WorkflowTrackerStep[] = [
+    {
+      key: 'posting',
+      label: '1. Posting / RFQ',
+      owner: 'Procurement / BAC Sec',
+      state: stateFor(1),
+      timestamp: d.postingDate ? formatDatePH(d.postingDate) : null,
+    },
+    {
+      key: 'opening',
+      label: '2. Bids & Abstract',
+      owner: `${d.supplierBids.length} quote(s) recorded`,
+      state: stateFor(2),
+      timestamp: d.openingDate ? formatDatePH(d.openingDate) : null,
+    },
+    {
+      key: 'postqual',
+      label: '3. Post-Qualification',
+      owner: 'BAC / TWG Verification',
+      state: stateFor(3),
+      timestamp: d.postQualDate ? formatDatePH(d.postQualDate) : null,
+    },
+    {
+      key: 'bacres',
+      label: '4. BAC Resolution',
+      owner: 'BAC Chairperson',
+      state: stateFor(4),
+      timestamp: d.bacResolutionDate ? formatDatePH(d.bacResolutionDate) : null,
+    },
+    {
+      key: 'noa',
+      label: '5. HoPE NOA',
+      owner: 'Medical Center Chief II',
+      state: stateFor(5),
+      timestamp: d.noaDate ? formatDatePH(d.noaDate) : null,
+    },
+  ]
+
+  if (s === 'Posting & Solicitation') {
+    return {
+      steps,
+      title: 'Currently with: Procurement / BAC Secretariat (Solicitation)',
+      hint: 'Collect supplier bids / quotations, then click Open Bids / Abstract.',
+      tone: 'blue',
+    }
+  }
+  if (s === 'Opening & Evaluation') {
+    return {
+      steps,
+      title: 'Currently with: Procurement / BAC Secretariat (Abstract of Quotations)',
+      hint: 'Verify lowest responsive bid (LCRB/LCRQ) and select a supplier for Post-Qualification.',
+      tone: 'amber',
+    }
+  }
+  if (s === 'Post-Qualification') {
+    return {
+      steps,
+      title: 'Currently with: BAC / TWG (Post-Qualification)',
+      hint: 'Verify supplier eligibility and technical compliance, then pass to BAC Resolution.',
+      tone: 'amber',
+    }
+  }
+  if (s === 'For BAC Resolution') {
+    return {
+      steps,
+      title: 'Currently with: BAC Chairperson',
+      hint: 'Waiting for BAC Resolution Recommending Award before forwarding to HoPE.',
+      tone: 'amber',
+    }
+  }
+  if (s === 'For HoPE NOA') {
+    return {
+      steps,
+      title: 'Currently with: Medical Center Chief II (HoPE)',
+      hint: 'BAC Resolution approved. Waiting for HoPE to issue the Notice of Award (NOA).',
+      tone: 'amber',
+    }
+  }
+  if (s === 'Awarded') {
+    const winningSupplier =
+      d.supplierBids.find((b) => b.supplierBidId === d.selectedSupplierBidId)?.supplierName ||
+      'winning supplier'
+    return {
+      steps,
+      title: `Awarded — NOA ${d.noaNumber || 'Issued'}`,
+      hint: `Awarded to ${winningSupplier}. Ready for Purchase Order (PO) & Notice to Proceed (NTP).`,
+      tone: 'emerald',
+    }
+  }
+  return {
+    steps,
+    title: 'Declared Failed Bidding (Section 35 / RA 12009)',
+    hint: 'Returned to Procurement Projects for Mandatory Review & Re-Bidding.',
+    tone: 'rose',
+  }
+})
 
 function requestAction(
   title: string,
@@ -796,23 +972,13 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- 5-Step Progress Bar -->
-          <ol class="print:hidden grid grid-cols-2 gap-2 sm:grid-cols-5">
-            <li
-              v-for="(label, idx) in ['1. Posting / RFQ', '2. Bids & Abstract', '3. Post-Qualification', '4. BAC Resolution', '5. HoPE NOA']"
-              :key="label"
-              class="rounded-xl border px-3 py-2 text-center text-xs font-semibold"
-              :class="
-                getStageIndex(detail.status) > idx + 1 || detail.status === 'Awarded'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : getStageIndex(detail.status) === idx + 1
-                    ? 'border-brand-600 bg-brand-50 text-brand-900 ring-1 ring-brand-600/20'
-                    : 'border-slate-200 bg-slate-50 text-slate-400'
-              "
-            >
-              {{ label }}
-            </li>
-          </ol>
+          <!-- Package-Tracker Progress Bar -->
+          <WorkflowProgressStepper
+            :steps="executionTracker.steps"
+            :current-holder-title="executionTracker.title"
+            :current-holder-hint="executionTracker.hint"
+            :banner-tone="executionTracker.tone"
+          />
 
           <div class="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
             <div class="rounded-lg bg-slate-50 p-3">
@@ -831,6 +997,27 @@ onMounted(() => {
               <p class="font-semibold uppercase text-slate-500">Notice of Award (NOA)</p>
               <p class="mt-0.5 font-bold text-emerald-700">{{ detail.noaNumber || 'Pending' }}</p>
             </div>
+          </div>
+
+          <!-- DRMC 2026 RA 12009 Posting & Pre-Bid Rules (HOP-SOP-PRO-002 / HOP-GL-PRO-009) -->
+          <div
+            v-if="detailGuidance"
+            class="print:hidden rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs text-sky-950"
+          >
+            <p class="font-bold text-sky-900">
+              DRMC 2026 RA 12009 Compliance Guide · Target Milestone: {{ detailGuidance.milestoneDays }} Calendar Days
+            </p>
+            <p class="mt-1 text-sky-900/90">
+              <strong>Posting:</strong> {{ detailGuidance.postingRule }}.
+              <span class="ml-1">
+                <strong>Pre-Bid Conference:</strong>
+                {{
+                  detailGuidance.preBidMandatory
+                    ? 'MANDATORY (ABC ≥ ₱3M — ≥7 CDs after posting & ≥12 CDs before bid submission).'
+                    : 'Optional / BAC discretion (ABC < ₱3M or Alternative Mode).'
+                }}
+              </span>
+            </p>
           </div>
         </div>
 
@@ -1031,6 +1218,23 @@ onMounted(() => {
               <label class="mb-1 block text-xs font-semibold text-slate-700">Bid Opening Date</label>
               <input v-model="startOpeningDate" type="date" class="drmc-input text-sm" />
             </div>
+          </div>
+          <div
+            v-if="startGuidance"
+            class="rounded-xl border border-sky-200 bg-sky-50/80 p-3 text-xs text-sky-950"
+          >
+            <p class="font-bold text-sky-900">
+              RA 12009 Rule · Target: {{ startGuidance.milestoneDays }} Calendar Days
+            </p>
+            <p class="mt-0.5">{{ startGuidance.postingRule }}</p>
+            <p class="mt-0.5">
+              <strong>Pre-Bid Conference:</strong>
+              {{
+                startGuidance.preBidMandatory
+                  ? 'MANDATORY (ABC ≥ ₱3,000,000 — ≥12 CDs before bid deadline)'
+                  : 'Optional (ABC < ₱3,000,000 or Alternative Mode)'
+              }}
+            </p>
           </div>
           <div>
             <label class="mb-1 block text-xs font-semibold text-slate-700">Solicitation / Canvass Notes (Optional)</label>

@@ -4,6 +4,7 @@ import {
   CalendarRange,
   CheckCircle2,
   CheckSquare,
+  Coins,
   Copy,
   Layers,
   ListPlus,
@@ -24,6 +25,7 @@ import {
 import PPMPConfirmModal from '@/features/ppmp-app/components/PPMPConfirmModal.vue'
 import PPMPPlanningFieldsForm from '@/features/ppmp-app/components/PPMPPlanningFieldsForm.vue'
 import PlanningOptionsModal from '../components/PlanningOptionsModal.vue'
+import CategoryItemPricesModal from '../components/CategoryItemPricesModal.vue'
 import { getPPMPTemplateDefaults } from '@/features/ppmp-app/models/ppmp-template.defaults'
 import { masterDataApiService } from '@/features/ppmp-app/services/masterDataApiService'
 import type {
@@ -61,6 +63,7 @@ const pendingCategoryStatus = ref<PlanningYearCategoryDto | null>(null)
 
 // Manage Mode/Fund Source choices modal
 const showOptionsModal = ref(false)
+const pricingCategory = ref<PlanningYearCategoryDto | null>(null)
 
 const loading = ref(false)
 const saving = ref(false)
@@ -299,40 +302,49 @@ function openAssignCategoryModal(): void {
 }
 
 async function confirmAssignCategories(): Promise<void> {
-  if (!selectedPlanningYearId.value || saving.value) return
-  const targets =
-    selectedMasterCategoryId.value === 'ALL'
-      ? unassignedMasterCategories.value
-      : unassignedMasterCategories.value.filter(
-          (c) => c.categoryId === selectedMasterCategoryId.value,
-        )
-
-  if (targets.length === 0) {
+  if (saving.value) return
+  if (!selectedPlanningYearId.value) {
+    errorMessage.value =
+      'No Fiscal Year is selected. Please select or create a Fiscal Year first.'
     showAssignModal.value = false
     return
   }
 
-  showAssignModal.value = false
+  const targets =
+    selectedMasterCategoryId.value === 'ALL'
+      ? unassignedMasterCategories.value
+      : unassignedMasterCategories.value.filter(
+          (c) => Number(c.categoryId) === Number(selectedMasterCategoryId.value),
+        )
+
+  if (targets.length === 0) {
+    errorMessage.value = 'No unassigned categories matched your selection.'
+    showAssignModal.value = false
+    return
+  }
+
   saving.value = true
   errorMessage.value = ''
   successMessage.value = ''
 
   try {
-    const createdRows = await Promise.all(
-      targets.map((cat) =>
-        masterDataApiService.assignPlanningYearCategory(
-          selectedPlanningYearId.value!,
-          cat.categoryId,
-        ),
-      ),
-    )
+    const createdRows: PlanningYearCategoryDto[] = []
+    for (const cat of targets) {
+      const created = await masterDataApiService.assignPlanningYearCategory(
+        selectedPlanningYearId.value,
+        cat.categoryId,
+      )
+      createdRows.push(created)
+    }
     categories.value = [...categories.value, ...createdRows].sort((a, b) =>
       a.categoryName.localeCompare(b.categoryName),
     )
     successMessage.value = `Assigned ${createdRows.length} categor${createdRows.length === 1 ? 'y' : 'ies'} to FY ${activeYearNumber.value}.`
+    showAssignModal.value = false
   } catch (error) {
     errorMessage.value =
       error instanceof Error ? error.message : 'Unable to assign categories.'
+    showAssignModal.value = false
   } finally {
     saving.value = false
   }
@@ -627,32 +639,22 @@ onMounted(() => {
 <template>
   <div class="mx-auto max-w-7xl space-y-6">
     <!-- Page Header -->
-    <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
       <div class="flex items-start gap-3.5">
         <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20">
           <CalendarRange :size="24" />
         </div>
-        <div>
+        <div class="min-w-0">
           <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-            Planning Year & Category Setup
+            Planning Year &amp; Category Setup
           </h1>
           <p class="mt-0.5 text-sm text-slate-500">
-            Set the default Mode of Procurement, Source of Funds, and Activity Schedule per Planning Year & Category before End-Users submit PPMPs.
+            Configure fiscal years, default procurement schedules, and dropdown choices before End-Users submit PPMPs.
           </p>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2.5">
-        <button
-          type="button"
-          class="drmc-btn-secondary shrink-0"
-          :disabled="loading || saving"
-          @click="selectedPlanningYearId && loadCategories(selectedPlanningYearId)"
-        >
-          <RefreshCw :size="15" :class="{ 'animate-spin': loading }" />
-          Refresh
-        </button>
-
+      <div class="flex flex-wrap items-center gap-2 lg:shrink-0">
         <button
           type="button"
           class="drmc-btn-secondary shrink-0"
@@ -671,6 +673,17 @@ onMounted(() => {
         >
           <Plus :size="16" />
           New Fiscal Year
+        </button>
+
+        <button
+          type="button"
+          class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+          title="Refresh categories"
+          aria-label="Refresh categories"
+          :disabled="loading || saving"
+          @click="selectedPlanningYearId && loadCategories(selectedPlanningYearId)"
+        >
+          <RefreshCw :size="16" :class="{ 'animate-spin': loading }" />
         </button>
       </div>
     </div>
@@ -888,15 +901,15 @@ onMounted(() => {
     </div>
 
     <!-- Fiscal Year Controls Card -->
-    <div class="drmc-card flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
-      <div class="flex flex-wrap items-center gap-2.5">
-        <label for="setup-fiscal-year" class="text-xs font-bold uppercase tracking-wider text-slate-600">
-          Fiscal Year:
+    <div class="drmc-card flex flex-col justify-between gap-4 p-4 lg:flex-row lg:items-center lg:px-5">
+      <div class="flex flex-wrap items-center gap-3">
+        <label for="setup-fiscal-year" class="text-xs font-bold uppercase tracking-wider text-slate-500">
+          Active Fiscal Year
         </label>
         <select
           id="setup-fiscal-year"
           v-model="selectedPlanningYearId"
-          class="drmc-input w-44 bg-white py-2 text-sm font-semibold"
+          class="drmc-input w-40 bg-white py-2 text-sm font-bold text-slate-900"
           :disabled="loading"
           @change="selectedPlanningYearId && loadCategories(selectedPlanningYearId)"
         >
@@ -926,11 +939,43 @@ onMounted(() => {
         </span>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 lg:border-t-0 lg:pt-0">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50/70 px-3.5 py-2 text-xs font-semibold text-brand-800 transition hover:bg-brand-100/80 disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="saving || unassignedMasterCategories.length === 0"
+          @click="openAssignCategoryModal"
+        >
+          <Plus :size="14" />
+          Assign Missing Categories
+          <span
+            v-if="unassignedMasterCategories.length > 0"
+            class="rounded-full bg-brand-700 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums"
+          >
+            {{ unassignedMasterCategories.length }}
+          </span>
+        </button>
+
+        <button
+          v-if="otherPlanningYears.length > 0"
+          type="button"
+          class="drmc-btn-secondary px-3.5 py-2 text-xs"
+          :disabled="saving"
+          @click="openCopyYearModal"
+        >
+          <Copy :size="13" />
+          Copy from Previous Year
+        </button>
+
         <button
           v-if="selectedYearObj"
           type="button"
-          class="drmc-btn-secondary px-3 py-2 text-xs"
+          class="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50"
+          :class="
+            selectedYearObj.status === 'Open'
+              ? 'border-amber-200 bg-amber-50/70 text-amber-900 hover:bg-amber-100/80'
+              : 'border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/80'
+          "
           :disabled="saving"
           @click="pendingYearStatus = selectedYearObj.status === 'Open' ? 'Closed' : 'Open'"
         >
@@ -938,78 +983,58 @@ onMounted(() => {
           <LockOpen v-else :size="13" />
           {{ selectedYearObj.status === 'Open' ? `Close FY ${selectedYearObj.year}` : `Open FY ${selectedYearObj.year}` }}
         </button>
-
-        <button
-          type="button"
-          class="drmc-btn-secondary px-3 py-2 text-xs"
-          :disabled="saving || unassignedMasterCategories.length === 0"
-          @click="openAssignCategoryModal"
-        >
-          <Plus :size="14" />
-          Assign Missing Categories
-        </button>
-
-        <button
-          v-if="otherPlanningYears.length > 0"
-          type="button"
-          class="drmc-btn-secondary px-3 py-2 text-xs"
-          :disabled="saving"
-          @click="openCopyYearModal"
-        >
-          <Copy :size="13" />
-          Copy from Previous Year
-        </button>
       </div>
     </div>
 
     <!-- Main Table Card -->
     <div class="drmc-card overflow-hidden">
-      <div class="flex flex-col gap-3 border-b border-slate-200/80 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
-            <button
-              type="button"
-              class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
-              :class="configFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
-              @click="configFilter = 'all'"
-            >
-              All ({{ categories.length }})
-            </button>
-            <button
-              type="button"
-              class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
-              :class="configFilter === 'configured' ? 'bg-white text-brand-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
-              @click="configFilter = 'configured'"
-            >
-              Customized ({{ configuredCount }})
-            </button>
-            <button
-              type="button"
-              class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
-              :class="configFilter === 'default' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
-              @click="configFilter = 'default'"
-            >
-              Automatic Default ({{ categories.length - configuredCount }})
-            </button>
-          </div>
-
+      <div class="flex flex-col gap-3 border-b border-slate-200/80 bg-slate-50/50 p-4 lg:flex-row lg:items-center lg:justify-between lg:px-5">
+        <div class="inline-flex w-fit rounded-xl border border-slate-200 bg-slate-100/80 p-1">
           <button
             type="button"
-            class="drmc-btn-secondary px-3 py-2 text-xs"
+            class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
+            :class="configFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+            @click="configFilter = 'all'"
+          >
+            All ({{ categories.length }})
+          </button>
+          <button
+            type="button"
+            class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
+            :class="configFilter === 'configured' ? 'bg-white text-brand-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+            @click="configFilter = 'configured'"
+          >
+            Customized ({{ configuredCount }})
+          </button>
+          <button
+            type="button"
+            class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
+            :class="configFilter === 'default' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+            @click="configFilter = 'default'"
+          >
+            Automatic Default ({{ categories.length - configuredCount }})
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button
+            v-if="categories.length - configuredCount > 0"
+            type="button"
+            class="drmc-btn-secondary shrink-0 px-3 py-2 text-xs"
             @click="selectUnconfigured"
           >
             Select Default Only
           </button>
-        </div>
 
-        <div class="relative w-full sm:w-64">
-          <Search :size="15" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="Search category..."
-            class="drmc-input bg-white py-2 pl-9 text-sm"
-          />
+          <div class="relative min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
+            <Search :size="15" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="Search category..."
+              class="drmc-input bg-white py-2 pl-9 text-sm"
+            />
+          </div>
         </div>
       </div>
 
@@ -1044,8 +1069,34 @@ onMounted(() => {
         Loading categories for FY {{ activeYearNumber }}...
       </div>
 
-      <div v-else-if="filteredCategories.length === 0" class="py-12 text-center text-sm text-slate-500">
-        No categories found for the selected planning year.
+      <div v-else-if="filteredCategories.length === 0" class="px-6 py-12 text-center">
+        <p class="text-sm font-semibold text-slate-700">
+          {{ categories.length === 0 ? `No categories assigned to FY ${activeYearNumber} yet.` : 'No categories match your current filter or search.' }}
+        </p>
+        <p v-if="categories.length === 0" class="mt-1 text-xs text-slate-500">
+          Assign categories from the Master Catalogue or copy your setup from a previous fiscal year.
+        </p>
+        <div v-if="categories.length === 0" class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            class="drmc-btn-primary text-xs"
+            :disabled="saving || unassignedMasterCategories.length === 0"
+            @click="openAssignCategoryModal"
+          >
+            <Plus :size="14" />
+            Assign Missing Categories
+          </button>
+          <button
+            v-if="otherPlanningYears.length > 0"
+            type="button"
+            class="drmc-btn-secondary text-xs"
+            :disabled="saving"
+            @click="openCopyYearModal"
+          >
+            <Copy :size="13" />
+            Copy from Previous Year
+          </button>
+        </div>
       </div>
 
       <div v-else class="divide-y divide-slate-100">
@@ -1119,7 +1170,7 @@ onMounted(() => {
             </div>
           </div>
 
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
               class="drmc-btn-secondary px-3 py-2 text-xs"
@@ -1128,6 +1179,15 @@ onMounted(() => {
             >
               <Power :size="13" />
               {{ cat.isActive ? 'Hide' : 'Show' }}
+            </button>
+
+            <button
+              type="button"
+              class="drmc-btn-secondary px-3 py-2 text-xs"
+              @click="pricingCategory = cat"
+            >
+              <Coins :size="13" />
+              Item Prices
             </button>
 
             <button
@@ -1237,10 +1297,10 @@ onMounted(() => {
           <button
             type="button"
             class="drmc-btn-primary"
-            :disabled="saving || unassignedMasterCategories.length === 0"
+            :disabled="saving || !selectedPlanningYearId || unassignedMasterCategories.length === 0"
             @click="confirmAssignCategories"
           >
-            Confirm & Assign
+            {{ saving ? 'Assigning...' : 'Confirm & Assign' }}
           </button>
         </div>
       </div>
@@ -1339,6 +1399,13 @@ onMounted(() => {
     <PlanningOptionsModal
       :open="showOptionsModal"
       @close="showOptionsModal = false"
+    />
+
+    <!-- Category Item Prices Modal -->
+    <CategoryItemPricesModal
+      :category="pricingCategory"
+      @close="pricingCategory = null"
+      @saved="(msg) => (successMessage = msg)"
     />
 
     <!-- Single Save / Reset Confirmation -->

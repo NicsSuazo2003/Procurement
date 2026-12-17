@@ -1410,30 +1410,54 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
       </section>
 
       <!-- RA 12009 APP DATA SUMMARY STRIP -->
-      <section class="drmc-card grid gap-4 bg-slate-50/50 p-4 sm:grid-cols-3 lg:grid-cols-6">
-        <div>
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">EPA Budget</p>
-          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalEPABudget ?? 0) }}</p>
+      <section class="drmc-card space-y-3 bg-slate-50/50 p-4">
+        <div class="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">EPA Budget</p>
+            <p class="text-[10px] text-slate-400">Early Procurement</p>
+            <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalEPABudget ?? 0) }}</p>
+          </div>
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">PS-DBM CSE Total</p>
+            <p class="text-[10px] text-slate-400">Common-Use Supplies</p>
+            <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalPSDBMCSEBudget ?? 0) }}</p>
+          </div>
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">MOOE Total</p>
+            <p class="text-[10px] text-slate-400">Operating Expenses</p>
+            <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalMOOE ?? 0) }}</p>
+          </div>
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Capital Outlay Total</p>
+            <p class="text-[10px] text-slate-400">Equipment / Capital</p>
+            <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalCapitalOutlay ?? 0) }}</p>
+          </div>
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Competitive Bidding</p>
+            <p class="text-[10px] text-slate-400">Public Bidding</p>
+            <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalCompetitiveBiddingBudget ?? 0) }}</p>
+          </div>
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Alternative Modes</p>
+            <p class="text-[10px] text-slate-400">SVP / Shopping / Direct</p>
+            <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalAlternativeModesBudget ?? 0) }}</p>
+          </div>
         </div>
-        <div>
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">PS-DBM CSE Total</p>
-          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalPSDBMCSEBudget ?? 0) }}</p>
-        </div>
-        <div>
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">MOOE Total</p>
-          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalMOOE ?? 0) }}</p>
-        </div>
-        <div>
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Capital Outlay Total</p>
-          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalCapitalOutlay ?? 0) }}</p>
-        </div>
-        <div>
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Competitive Bidding</p>
-          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalCompetitiveBiddingBudget ?? 0) }}</p>
-        </div>
-        <div>
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-600">Alternative Modes</p>
-          <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">{{ formatPHP(app.totalAlternativeModesBudget ?? 0) }}</p>
+
+        <div
+          v-if="isAPPPreparer && app.status === 'Draft'"
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 text-xs text-slate-600"
+        >
+          <span>
+            To set <strong>EPA</strong>, <strong>PS-DBM CSE</strong>, <strong>MOOE</strong>, or <strong>Capital Outlay</strong> amounts, edit individual items in Consolidated Items before clicking <strong>Prepared By</strong>.
+          </span>
+          <button
+            type="button"
+            class="font-semibold text-brand-700 hover:text-brand-900"
+            @click="activeDetailTab = 'items'"
+          >
+            Go to Consolidated Items →
+          </button>
         </div>
       </section>
 
@@ -2103,14 +2127,24 @@ async function exportAPP(format: 'drmc' | 'ngpa'): Promise<void> {
                 </td>
 
                 <td class="whitespace-nowrap px-4 py-3.5 text-center">
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
-                    @click="selectedAppItem = { item, categoryName: getCategoryName(category.categoryId) }"
-                  >
-                    <Eye :size="13" />
-                    Details
-                  </button>
+                  <div class="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
+                      @click="selectedAppItem = { item, categoryName: getCategoryName(category.categoryId) }"
+                    >
+                      <Eye :size="13" />
+                      Details
+                    </button>
+                    <button
+                      v-if="isAPPPreparer && app?.status === 'Draft'"
+                      type="button"
+                      class="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-brand-50/80 px-2.5 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-100"
+                      @click="selectedAppItem = { item, categoryName: getCategoryName(category.categoryId) }; startEditingAppItem()"
+                    >
+                      Edit
+                    </button>
+                  </div>
                 </td>
               </tr>
 

@@ -468,6 +468,327 @@ export function useCreatePPMPViewModel() {
     errors.value = []
   }
 
+  function quickAddCatalogueItems(
+    category: PlanningYearCategoryDto,
+    entries: Array<{ itemId: number; quantity: number; unitPrice?: number }>,
+  ): number {
+    pageError.value = ''
+    const validEntries = entries.filter((entry) => Number(entry.quantity) > 0)
+    if (validEntries.length === 0) {
+      pageError.value = 'Enter a whole-number quantity of at least 1 for at least one item.'
+      return 0
+    }
+
+    for (const entry of validEntries) {
+      const qty = Number(entry.quantity)
+      if (!Number.isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty) {
+        pageError.value = 'Quantities must be whole numbers (per DRMC HOP-GL-PRO-004).'
+        return 0
+      }
+      if (entry.unitPrice !== undefined && (!Number.isFinite(Number(entry.unitPrice)) || Number(entry.unitPrice) < 0)) {
+        pageError.value = 'ABC per unit must be a valid non-negative amount.'
+        return 0
+      }
+    }
+
+    const fallbackSection = isSectionScopedUser.value
+      ? activeSections.value.find((section) => section.sectionId === authStore.user?.sectionId) ??
+        activeSections.value[0]
+      : activeSections.value[0]
+
+    const templateDefaults = getPPMPTemplateDefaults(category.categoryName)
+    const mode = category.defaultModeOfProcurement?.trim() || templateDefaults.recommendedModeOfProcurement
+    const startMonth = category.defaultStartOfProcurementActivity?.trim() || templateDefaults.startOfProcurementActivity
+    const endMonth = category.defaultEndOfProcurementActivity?.trim() || templateDefaults.endOfProcurementActivity
+    const deliveryPeriod =
+      category.defaultExpectedDeliveryImplementationPeriod?.trim() ||
+      templateDefaults.expectedDeliveryImplementationPeriod
+    const sourceOfFunds = category.defaultSourceOfFunds?.trim() || templateDefaults.sourceOfFunds
+
+    let added = 0
+    for (const entry of validEntries) {
+      const catalogueItem = catalogueItems.value.find((item) => item.itemId === entry.itemId)
+      if (!catalogueItem) continue
+
+      const qty = Math.floor(Number(entry.quantity))
+      const unitPrice =
+        catalogueItem.abcPerUnit > 0
+          ? Number(catalogueItem.abcPerUnit)
+          : Number(entry.unitPrice ?? 0)
+      const projectType = normalizePPMPProjectType(catalogueItem.itemType || 'Goods')
+      const totalAmount = qty * unitPrice
+      const preProcThreshold =
+        projectType === 'Infrastructure'
+          ? 10_000_000
+          : projectType === 'Consulting Services'
+            ? 2_000_000
+            : 5_000_000
+
+      const sectionAllocations = fallbackSection
+        ? [
+            {
+              sectionId: String(fallbackSection.sectionId),
+              sectionName: fallbackSection.sectionName,
+              quantity: qty,
+            },
+          ]
+        : []
+
+      addFormItem({
+        lineId: nextLineId++,
+        catalogItemId: catalogueItem.itemId,
+        categoryId: category.categoryId,
+        teamId: null,
+        teamAllocations: [],
+        code: catalogueItem.itemCode,
+        name: catalogueItem.itemName,
+        category: category.categoryName,
+        itemType: catalogueItem.itemType,
+        unit: catalogueItem.unit,
+        specifications: catalogueItem.specifications ?? '',
+        generalDescriptionAndObjective: catalogueItem.itemName,
+        projectType,
+        preProcurementConference: totalAmount > preProcThreshold,
+        recommendedModeOfProcurement: mode,
+        startOfProcurementActivity: startMonth,
+        endOfProcurementActivity: endMonth,
+        expectedDeliveryImplementationPeriod: deliveryPeriod,
+        sourceOfFunds,
+        attachedSupportingDocuments: '',
+        pendingAttachments: [],
+        uploadedDocuments: [],
+        quantity: qty,
+        unitPrice,
+        sectionAllocations,
+      })
+      added++
+    }
+
+    errors.value = []
+    return added
+  }
+
+  const previousPPMPs = ref<
+    Array<{
+      ppmpId: number
+      ppmpReference: string
+      planningYear: number
+      planType: string
+      ppmpType: string
+      status: string
+      itemCount: number
+      estimatedBudget: number
+    }>
+  >([])
+  const isLoadingPreviousPPMPs = ref(false)
+  const isCloningPPMP = ref(false)
+  const cloneSummary = ref<string | null>(null)
+
+  async function loadPreviousPPMPs(): Promise<void> {
+    isLoadingPreviousPPMPs.value = true
+    pageError.value = ''
+    try {
+      const paged = await ppmpApiService.getPaged({ page: 1, pageSize: 30 })
+      previousPPMPs.value = paged.items
+        .filter((row) => row.itemCount > 0)
+        .map((row) => ({
+          ppmpId: row.ppmpId,
+          ppmpReference: row.ppmpReference,
+          planningYear: row.planningYear,
+          planType: row.planType,
+          ppmpType: row.ppmpType,
+          status: row.status,
+          itemCount: row.itemCount,
+          estimatedBudget: row.estimatedBudget,
+        }))
+    } catch (error) {
+      pageError.value =
+        error instanceof Error ? error.message : 'Unable to load previous PPMPs for cloning.'
+    } finally {
+      isLoadingPreviousPPMPs.value = false
+    }
+  }
+
+  async function cloneFromPreviousPPMP(
+    sourcePpmpId: number,
+  ): Promise<{ addedCount: number; repricedCount: number; skippedCount: number; reference: string } | null> {
+    const targetYear = planningYears.value.find(
+      (year) => year.planningYearId === selectedPlanningYearId.value,
+    )
+    if (!targetYear) {
+      pageError.value = 'Please select a target Planning Year before cloning.'
+      return null
+    }
+
+    isCloningPPMP.value = true
+    pageError.value = ''
+    cloneSummary.value = null
+
+    try {
+      const source = await ppmpApiService.getById(sourcePpmpId)
+      const validCategoriesById = new Map(
+        planningYearCategories.value.map((cat) => [cat.categoryId, cat]),
+      )
+
+      // Fetch latest catalogue prices for every category present in the source PPMP
+      const distinctCategoryIds = [
+        ...new Set(
+          source.items
+            .filter((item) => item.itemId !== null && validCategoriesById.has(item.categoryId))
+            .map((item) => item.categoryId),
+        ),
+      ]
+
+      const latestItemsByCategory = new Map<number, Map<number, PlanningYearCatalogueItemDto>>()
+      await Promise.all(
+        distinctCategoryIds.map(async (catId) => {
+          try {
+            const catItems = await loadItems(targetYear.year, catId)
+            latestItemsByCategory.set(
+              catId,
+              new Map(catItems.map((ci) => [ci.itemId, ci])),
+            )
+          } catch {
+            latestItemsByCategory.set(catId, new Map())
+          }
+        }),
+      )
+
+      const fallbackSection = isSectionScopedUser.value
+        ? activeSections.value.find((section) => section.sectionId === authStore.user?.sectionId) ??
+          activeSections.value[0]
+        : activeSections.value[0]
+
+      let addedCount = 0
+      let repricedCount = 0
+      let skippedCount = 0
+
+      for (const item of source.items) {
+        const targetCategory = validCategoriesById.get(item.categoryId)
+        if (!targetCategory) {
+          skippedCount++
+          continue
+        }
+
+        let unitPrice = Number(item.unitPrice)
+        let unit = item.unit
+        let itemName = (item.generalDescriptionAndObjective || item.itemDescription || '').trim()
+
+        if (item.itemId !== null) {
+          const latestMap = latestItemsByCategory.get(item.categoryId)
+          const latestCatalogueItem = latestMap?.get(item.itemId)
+          if (!latestCatalogueItem) {
+            // Item is no longer active in this planning year's catalogue
+            skippedCount++
+            continue
+          }
+          if (latestCatalogueItem.abcPerUnit > 0) {
+            if (Math.abs(latestCatalogueItem.abcPerUnit - unitPrice) > 0.005) {
+              repricedCount++
+            }
+            unitPrice = Number(latestCatalogueItem.abcPerUnit)
+          }
+          unit = latestCatalogueItem.unit || unit
+          itemName = latestCatalogueItem.itemName || itemName
+        }
+
+        const wholeQty = Math.max(1, Math.round(Number(item.quantity)))
+        const sectionAllocations =
+          item.sectionAllocations.length > 0
+            ? item.sectionAllocations.map((allocation) => ({
+                sectionId: String(allocation.sectionId),
+                sectionName: allocation.sectionName,
+                quantity: Math.max(1, Math.round(Number(allocation.quantity))),
+              }))
+            : fallbackSection
+              ? [
+                  {
+                    sectionId: String(fallbackSection.sectionId),
+                    sectionName: fallbackSection.sectionName,
+                    quantity: wholeQty,
+                  },
+                ]
+              : []
+
+        const totalQty =
+          sectionAllocations.length > 0
+            ? sectionAllocations.reduce((sum, a) => sum + a.quantity, 0)
+            : wholeQty
+
+        const templateDefaults = getPPMPTemplateDefaults(targetCategory.categoryName)
+        const projectType = normalizePPMPProjectType(item.projectType || item.itemType)
+
+        addFormItem({
+          lineId: nextLineId++,
+          catalogItemId: item.itemId,
+          categoryId: item.categoryId,
+          teamId: item.teamAllocations?.[0]?.teamId ?? item.teamId ?? null,
+          teamAllocations: (item.teamAllocations ?? []).map((a) => ({
+            teamId: a.teamId,
+            quantity: Math.max(1, Math.round(Number(a.quantity))),
+          })),
+          code: item.itemCode,
+          name: itemName,
+          category: targetCategory.categoryName,
+          itemType: projectType,
+          unit,
+          specifications: item.specifications ?? '',
+          generalDescriptionAndObjective: itemName,
+          projectType,
+          preProcurementConference: item.preProcurementConference,
+          recommendedModeOfProcurement:
+            targetCategory.defaultModeOfProcurement?.trim() ||
+            templateDefaults.recommendedModeOfProcurement,
+          startOfProcurementActivity:
+            targetCategory.defaultStartOfProcurementActivity?.trim() ||
+            templateDefaults.startOfProcurementActivity,
+          endOfProcurementActivity:
+            targetCategory.defaultEndOfProcurementActivity?.trim() ||
+            templateDefaults.endOfProcurementActivity,
+          expectedDeliveryImplementationPeriod:
+            targetCategory.defaultExpectedDeliveryImplementationPeriod?.trim() ||
+            templateDefaults.expectedDeliveryImplementationPeriod,
+          sourceOfFunds:
+            targetCategory.defaultSourceOfFunds?.trim() ||
+            templateDefaults.sourceOfFunds,
+          attachedSupportingDocuments: item.attachedSupportingDocuments,
+          pendingAttachments: [],
+          uploadedDocuments: [],
+          quantity: totalQty,
+          unitPrice,
+          sectionAllocations,
+        })
+        addedCount++
+      }
+
+      carriedFromReference.value = source.ppmpReference
+      const summaryParts = [
+        `Cloned ${addedCount} item(s) from ${source.ppmpReference} (FY ${source.planningYear}) into this draft.`,
+      ]
+      if (repricedCount > 0) {
+        summaryParts.push(`${repricedCount} item(s) updated to FY ${targetYear.year} Procurement prices.`)
+      }
+      if (skippedCount > 0) {
+        summaryParts.push(`${skippedCount} inactive/unassigned item(s) skipped.`)
+      }
+      cloneSummary.value = summaryParts.join(' ')
+
+      // Jump to the first category that has cloned items
+      const firstClonedCat = form.value.items[0]?.categoryId
+      if (firstClonedCat) {
+        await selectCategoryTab(firstClonedCat)
+      }
+
+      return { addedCount, repricedCount, skippedCount, reference: source.ppmpReference }
+    } catch (error) {
+      pageError.value =
+        error instanceof Error ? error.message : 'Unable to clone items from the selected PPMP.'
+      return null
+    } finally {
+      isCloningPPMP.value = false
+    }
+  }
+
   function getItemEntryLabel(item: PPMPItem): string {
     return item.catalogItemId === null ? 'Additional Sheet item' : 'Procurement default item'
   }
@@ -1648,6 +1969,13 @@ export function useCreatePPMPViewModel() {
     addCatalogueDraftSection,
     addCatalogueDraftTeamAllocation,
     addCatalogueItem,
+    quickAddCatalogueItems,
+    previousPPMPs,
+    isLoadingPreviousPPMPs,
+    isCloningPPMP,
+    cloneSummary,
+    loadPreviousPPMPs,
+    cloneFromPreviousPPMP,
     addDraftSection,
     addDraftTeamAllocation,
     addItemSection,

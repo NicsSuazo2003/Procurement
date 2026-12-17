@@ -23,6 +23,9 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { usePurchaseRequestApprovalsStore } from '@/stores/purchase-request-approvals'
 import PPMPConfirmModal from '@/features/ppmp-app/components/PPMPConfirmModal.vue'
+import WorkflowProgressStepper, {
+  type WorkflowTrackerStep,
+} from '@/shared/components/WorkflowProgressStepper.vue'
 import { usePlanningOptions } from '@/features/ppmp-app/composables/usePlanningOptions'
 import { formatDatePH, formatPHP } from '@/shared/utilities/ppmpUiHelpers'
 import CreatePurchaseRequestModal from '../components/CreatePurchaseRequestModal.vue'
@@ -418,6 +421,128 @@ function printPR(): void {
   window.print()
 }
 
+const prTracker = computed<{
+  steps: WorkflowTrackerStep[]
+  title: string
+  hint: string
+  tone: 'amber' | 'emerald' | 'rose' | 'blue'
+}>(() => {
+  const d = detail.value
+  if (!d) {
+    return { steps: [], title: '', hint: '', tone: 'blue' }
+  }
+  const s = d.status
+  const idx = getStageIndex(s)
+  const isReturned = s === 'Returned by Unit Head' || s === 'Returned by Budget'
+  const isCancelled = s === 'Cancelled'
+
+  const stateFor = (stepNum: number): WorkflowTrackerStep['state'] => {
+    if (isCancelled) return stepNum === 1 ? 'failed' : 'upcoming'
+    if (s === 'Approved') return 'done'
+    if (isReturned && stepNum === 1) return 'returned'
+    if (idx > stepNum) return 'done'
+    if (idx === stepNum) return 'current'
+    return 'upcoming'
+  }
+
+  const steps: WorkflowTrackerStep[] = [
+    {
+      key: 'draft',
+      label: '1. Request Created',
+      owner: 'End-User / Unit',
+      state: stateFor(1),
+      timestamp: d.requestedAt ? formatDatePH(d.requestedAt) : null,
+    },
+    {
+      key: 'uh',
+      label: '2. Unit Head',
+      owner: 'Unit Head Sign-Off',
+      state: stateFor(2),
+      timestamp: d.unitHeadApprovedAt ? formatDatePH(d.unitHeadApprovedAt) : null,
+    },
+    {
+      key: 'alobs',
+      label: '3. Budget / ALOBS',
+      owner: 'PBDC / Budget Officer',
+      state: stateFor(3),
+      timestamp: d.alobsDate ? formatDatePH(d.alobsDate) : null,
+    },
+    {
+      key: 'hope',
+      label: '4. HoPE Approval',
+      owner: 'Medical Center Chief II',
+      state: stateFor(4),
+      timestamp: d.approvedAt ? formatDatePH(d.approvedAt) : null,
+    },
+    {
+      key: 'approved',
+      label: '5. Ready for Bidding',
+      owner: 'Procurement / BAC',
+      state: s === 'Approved' ? 'done' : 'upcoming',
+      timestamp: d.linkedProjectCode ? `Project ${d.linkedProjectCode}` : null,
+    },
+  ]
+
+  if (s === 'Draft') {
+    return {
+      steps,
+      title: 'Currently with: Requesting Unit (Draft)',
+      hint: 'Review items and click Submit to send this PR for approval.',
+      tone: 'blue',
+    }
+  }
+  if (s === 'For Unit Head Approval') {
+    return {
+      steps,
+      title: 'Currently with: Unit Head',
+      hint: 'Waiting for Unit Head endorsement before forwarding to Budget / ALOBS.',
+      tone: 'amber',
+    }
+  }
+  if (s === 'For ALOBS Certification') {
+    return {
+      steps,
+      title: 'Currently with: Budget / PBDC (ALOBS)',
+      hint: 'Waiting for fund availability check and ALOBS Number certification.',
+      tone: 'amber',
+    }
+  }
+  if (s === 'ALOBS Certified') {
+    return {
+      steps,
+      title: 'Currently with: Medical Center Chief II (HoPE)',
+      hint: 'Funds are certified (ALOBS). Waiting for final HoPE approval.',
+      tone: 'amber',
+    }
+  }
+  if (s === 'Approved') {
+    return {
+      steps,
+      title: d.linkedProjectCode
+        ? `Approved & Linked to Project ${d.linkedProjectCode}`
+        : 'Approved PR — Ready for Procurement Project',
+      hint: d.linkedProjectCode
+        ? 'Procurement is now handling this request under Procurement Projects / Bidding.'
+        : 'Procurement Staff / BAC Secretariat can now convert this PR into a Procurement Project.',
+      tone: 'emerald',
+    }
+  }
+  if (isReturned) {
+    return {
+      steps,
+      title: `Returned to Requesting Unit (${s})`,
+      hint: 'Check the return remarks below, edit the PR, and resubmit.',
+      tone: 'rose',
+    }
+  }
+  return {
+    steps,
+    title: 'Purchase Request Cancelled',
+    hint: 'Reserved APP budget has been released back to the Approved APP.',
+    tone: 'rose',
+  }
+})
+
 watch(
   () => route.params.id,
   () => {
@@ -702,23 +827,13 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- 5-Step Progress Bar -->
-          <ol class="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            <li
-              v-for="(label, idx) in ['1. Draft / Request', '2. Unit Head', '3. ALOBS / Budget', '4. HoPE Approval', '5. Approved PR']"
-              :key="label"
-              class="rounded-xl border px-3 py-2 text-center text-xs font-semibold"
-              :class="
-                getStageIndex(detail.status) > idx + 1 || (detail.status === 'Approved' && idx === 4)
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : getStageIndex(detail.status) === idx + 1
-                    ? 'border-brand-600 bg-brand-50 text-brand-900 ring-1 ring-brand-600/20'
-                    : 'border-slate-200 bg-slate-50 text-slate-400'
-              "
-            >
-              {{ label }}
-            </li>
-          </ol>
+          <!-- Package-Tracker Progress Bar -->
+          <WorkflowProgressStepper
+            :steps="prTracker.steps"
+            :current-holder-title="prTracker.title"
+            :current-holder-hint="prTracker.hint"
+            :banner-tone="prTracker.tone"
+          />
 
           <div
             v-if="detail.appType === 'Indicative'"
