@@ -10,40 +10,22 @@ namespace Drmc.Procurement.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<string>(
-                name: "DefaultEndOfProcurementActivity",
-                table: "PlanningYearCategories",
-                type: "nvarchar(7)",
-                maxLength: 7,
-                nullable: true);
+            migrationBuilder.Sql(@"
+IF COL_LENGTH('dbo.PlanningYearCategories', 'DefaultEndOfProcurementActivity') IS NULL
+    ALTER TABLE [PlanningYearCategories] ADD [DefaultEndOfProcurementActivity] nvarchar(7) NULL;
 
-            migrationBuilder.AddColumn<string>(
-                name: "DefaultExpectedDeliveryImplementationPeriod",
-                table: "PlanningYearCategories",
-                type: "nvarchar(100)",
-                maxLength: 100,
-                nullable: true);
+IF COL_LENGTH('dbo.PlanningYearCategories', 'DefaultExpectedDeliveryImplementationPeriod') IS NULL
+    ALTER TABLE [PlanningYearCategories] ADD [DefaultExpectedDeliveryImplementationPeriod] nvarchar(100) NULL;
 
-            migrationBuilder.AddColumn<string>(
-                name: "DefaultModeOfProcurement",
-                table: "PlanningYearCategories",
-                type: "nvarchar(150)",
-                maxLength: 150,
-                nullable: true);
+IF COL_LENGTH('dbo.PlanningYearCategories', 'DefaultModeOfProcurement') IS NULL
+    ALTER TABLE [PlanningYearCategories] ADD [DefaultModeOfProcurement] nvarchar(150) NULL;
 
-            migrationBuilder.AddColumn<string>(
-                name: "DefaultSourceOfFunds",
-                table: "PlanningYearCategories",
-                type: "nvarchar(100)",
-                maxLength: 100,
-                nullable: true);
+IF COL_LENGTH('dbo.PlanningYearCategories', 'DefaultSourceOfFunds') IS NULL
+    ALTER TABLE [PlanningYearCategories] ADD [DefaultSourceOfFunds] nvarchar(100) NULL;
 
-            migrationBuilder.AddColumn<string>(
-                name: "DefaultStartOfProcurementActivity",
-                table: "PlanningYearCategories",
-                type: "nvarchar(7)",
-                maxLength: 7,
-                nullable: true);
+IF COL_LENGTH('dbo.PlanningYearCategories', 'DefaultStartOfProcurementActivity') IS NULL
+    ALTER TABLE [PlanningYearCategories] ADD [DefaultStartOfProcurementActivity] nvarchar(7) NULL;
+");
         }
 
         /// <inheritdoc />

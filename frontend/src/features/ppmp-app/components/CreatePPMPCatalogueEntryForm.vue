@@ -104,13 +104,17 @@ function getTeamName(teamId: number | null): string {
   return availableTeams.value.find((team) => team.teamId === teamId)?.teamName ?? 'Selected team'
 }
 
+const isPriceLockedByProcurement = computed(
+  () => (selectedCatalogueItemMeta.value?.abcPerUnit ?? 0) > 0,
+)
+
 const isStep2Valid = computed(() => {
   const d = currentDraft.value
   return (
     d.generalDescriptionAndObjective.trim().length > 0 &&
     d.projectType.trim().length > 0 &&
     d.unit.trim().length > 0 &&
-    d.unitPrice >= 0 &&
+    (isPriceLockedByProcurement.value ? d.unitPrice >= 0 : d.unitPrice > 0) &&
     d.preProcurementConference !== null &&
     d.recommendedModeOfProcurement.trim().length > 0 &&
     d.startOfProcurementActivity.trim().length > 0 &&
@@ -125,6 +129,7 @@ const step2MissingFields = computed<string[]>(() => {
   const missing: string[] = []
   if (!d.generalDescriptionAndObjective.trim()) missing.push('General Description')
   if (!d.projectType.trim()) missing.push('Project Type')
+  if (!isPriceLockedByProcurement.value && !(d.unitPrice > 0)) missing.push('ABC / Unit (₱)')
   if (d.preProcurementConference === null) missing.push('Pre-Procurement Conference (Yes/No)')
   return missing
 })
@@ -363,17 +368,37 @@ async function handleAddCatalogueItem(): Promise<void> {
             <label class="text-sm font-semibold text-slate-700">
               ABC / Unit (₱) <span class="text-red-500">*</span>
             </label>
-            <span class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+            <span
+              v-if="isPriceLockedByProcurement"
+              class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500"
+            >
               <Lock :size="11" /> Fixed
+            </span>
+            <span
+              v-else
+              class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700"
+            >
+              Enter estimated price
             </span>
           </div>
           <input
+            v-if="isPriceLockedByProcurement"
             :value="currentDraft.unitPrice"
             type="number"
             step="0.01"
             class="drmc-input tabular-nums"
             readonly
             disabled
+          />
+          <input
+            v-else
+            v-model.number="currentDraft.unitPrice"
+            type="number"
+            min="0.01"
+            step="0.01"
+            placeholder="0.00"
+            class="drmc-input bg-white tabular-nums"
+            :disabled="isSaving"
           />
         </div>
       </div>

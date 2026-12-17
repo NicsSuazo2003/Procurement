@@ -76,14 +76,14 @@ public sealed class CreatePPMPHandler(
             hasInitialPPMP)
         {
             throw new InvalidOperationException(
-                "An initial PPMP already exists for this unit and planning year. Submit a Supplemental PPMP for additional needs.");
+                "An Initial Annual PPMP already exists for your unit in this planning year. To add items, reflect new funds, or revise your plan, select 'Supplemental / Revised PPMP' instead.");
         }
 
         if (string.Equals(ppmpType, PPMPTypes.Supplemental, StringComparison.OrdinalIgnoreCase) &&
             !hasInitialPPMP)
         {
             throw new InvalidOperationException(
-                "An Initial PPMP must be created before submitting a Supplemental PPMP.");
+                "Please submit your unit's Initial Annual PPMP for this planning year first before creating a Supplemental / Revised PPMP.");
         }
 
         if (!string.Equals(planningYear.Status, "Open", StringComparison.OrdinalIgnoreCase))
@@ -195,10 +195,10 @@ public sealed class CreatePPMPHandler(
 
             if (allocations.Any(allocation =>
                     allocation.Quantity <= 0 ||
-                    decimal.Round(allocation.Quantity, 2) != allocation.Quantity))
+                    decimal.Truncate(allocation.Quantity) != allocation.Quantity))
             {
                 throw new InvalidOperationException(
-                    "Team allocation quantities must be positive and have no more than two decimal places.");
+                    "Per DRMC HOP-GL-PRO-004, team allocation quantities must be positive whole numbers.");
             }
 
             if (allocations.Count > 0 &&
@@ -280,11 +280,16 @@ public sealed class CreatePPMPHandler(
         IReadOnlyCollection<PPMPItemTeamAllocationRequest> teamAllocations,
         IReadOnlyDictionary<int, Item> catalogueItems)
     {
-        if (decimal.Round(itemRequest.Quantity, 2) != itemRequest.Quantity ||
-            decimal.Round(itemRequest.UnitPrice, 2) != itemRequest.UnitPrice)
+        if (decimal.Truncate(itemRequest.Quantity) != itemRequest.Quantity)
         {
             throw new InvalidOperationException(
-                "Quantity and unit price must have no more than two decimal places.");
+                "Per DRMC HOP-GL-PRO-004, PPMP item quantities must be whole numbers.");
+        }
+
+        if (decimal.Round(itemRequest.UnitPrice, 2) != itemRequest.UnitPrice)
+        {
+            throw new InvalidOperationException(
+                "Unit price must have no more than two decimal places.");
         }
 
         var itemId = itemRequest.ItemId;
@@ -414,10 +419,10 @@ public sealed class CreatePPMPHandler(
                     "Section allocation quantities must be greater than zero.");
             }
 
-            if (decimal.Round(allocation.Quantity, 2) != allocation.Quantity)
+            if (decimal.Truncate(allocation.Quantity) != allocation.Quantity)
             {
                 throw new InvalidOperationException(
-                    "Section allocation quantities must have no more than two decimal places.");
+                    "Per DRMC HOP-GL-PRO-004, section allocation quantities must be whole numbers.");
             }
         }
 

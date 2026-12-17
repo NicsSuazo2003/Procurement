@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using Drmc.Procurement.Application.Features.Items.DTO;
 using Drmc.Procurement.Application.Features.Items.Interfaces;
 using Drmc.Procurement.Domain.Entities.Procurement;
@@ -168,34 +168,77 @@ public class ItemService : IItemService
     public async Task<List<PlanningYearCatalogueItemDto>>
     GetByPlanningYearAndCategoryAsync(int planningYear, int categoryId)
 {
-    return await _context.PlanningYearCategories
+    var planningYearCategory = await _context.PlanningYearCategories
         .AsNoTracking()
-        .Where(x =>
+        .Include(x => x.PlanningYear)
+        .Include(x => x.Category)
+        .FirstOrDefaultAsync(x =>
             x.PlanningYear.Year == planningYear &&
             x.CategoryId == categoryId &&
-            x.IsActive)
-        .SelectMany(x => x.Items
-            .Where(pyi =>
-                pyi.IsActive &&
-                pyi.Item.IsActive)
-            .Select(pyi => new PlanningYearCatalogueItemDto
-            {
-                PlanningYear = x.PlanningYear.Year,
+            x.IsActive);
 
-                ItemId = pyi.Item.ItemId,
-                ItemCode = pyi.Item.ItemCode,
-                ItemName = pyi.Item.ItemName,
-                ItemType = pyi.Item.ItemType,
-                Unit = pyi.Item.Unit,
-                Specifications = pyi.Item.Specifications,
+    if (planningYearCategory is null)
+        return [];
 
-                CategoryId = x.Category.CategoryId,
-                CategoryCode = x.Category.CategoryCode,
-                CategoryName = x.Category.CategoryName,
-
-                ABCPerUnit = pyi.ABCPerUnit
-            }))
+    var assignedItems = await _context.PlanningYearItems
+        .AsNoTracking()
+        .Where(pyi =>
+            pyi.PlanningYearCategoryId == planningYearCategory.PlanningYearCategoryId &&
+            pyi.IsActive &&
+            pyi.Item.IsActive)
+        .Select(pyi => new PlanningYearCatalogueItemDto
+        {
+            PlanningYear = planningYearCategory.PlanningYear.Year,
+            ItemId = pyi.Item.ItemId,
+            ItemCode = pyi.Item.ItemCode,
+            ItemName = pyi.Item.ItemName,
+            ItemType = pyi.Item.ItemType,
+            Unit = pyi.Item.Unit,
+            Specifications = pyi.Item.Specifications,
+            CategoryId = planningYearCategory.Category.CategoryId,
+            CategoryCode = planningYearCategory.Category.CategoryCode,
+            CategoryName = planningYearCategory.Category.CategoryName,
+            ABCPerUnit = pyi.ABCPerUnit
+        })
         .OrderBy(x => x.ItemCode)
         .ToListAsync();
+
+    if (assignedItems.Count > 0)
+        return assignedItems;
+
+    // Fallback: when a category is assigned to a fiscal year without individual
+    // PlanningYearItem rows yet, expose all active Master Catalogue items in that
+    // category (carrying over the most recent known ABCPerUnit if any).
+    var latestPricesByItemId = await _context.PlanningYearItems
+        .AsNoTracking()
+        .Where(pyi => pyi.Item.CategoryId == categoryId && pyi.IsActive)
+        .OrderByDescending(pyi => pyi.PlanningYearCategory.PlanningYear.Year)
+        .Select(pyi => new { pyi.ItemId, pyi.ABCPerUnit })
+        .ToListAsync();
+
+    var priceLookup = latestPricesByItemId
+        .GroupBy(x => x.ItemId)
+        .ToDictionary(g => g.Key, g => g.First().ABCPerUnit);
+
+    var masterItems = await _context.Items
+        .AsNoTracking()
+        .Where(i => i.CategoryId == categoryId && i.IsActive)
+        .OrderBy(i => i.ItemCode)
+        .ToListAsync();
+
+    return masterItems.Select(i => new PlanningYearCatalogueItemDto
+    {
+        PlanningYear = planningYearCategory.PlanningYear.Year,
+        ItemId = i.ItemId,
+        ItemCode = i.ItemCode,
+        ItemName = i.ItemName,
+        ItemType = i.ItemType,
+        Unit = i.Unit,
+        Specifications = i.Specifications,
+        CategoryId = planningYearCategory.Category.CategoryId,
+        CategoryCode = planningYearCategory.Category.CategoryCode,
+        CategoryName = planningYearCategory.Category.CategoryName,
+        ABCPerUnit = priceLookup.GetValueOrDefault(i.ItemId, 0m)
+    }).ToList();
 }
 }

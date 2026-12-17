@@ -18,6 +18,8 @@ import MyTeamsView from '@/features/ppmp-app/views/MyTeamsView.vue'
 import APPManagementView from '@/features/app-planning/views/APPManagementView.vue'
 import PlanningLifecycleView from '@/features/planning-lifecycle/views/PlanningLifecycleView.vue'
 import PlanningSetupView from '@/features/planning-lifecycle/views/PlanningSetupView.vue'
+import PurchaseRequestsView from '@/features/purchase-requests/views/PurchaseRequestsView.vue'
+import ProcurementExecutionView from '@/features/procurement-execution/views/ProcurementExecutionView.vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -51,11 +53,17 @@ const router = createRouter({
           path: 'ppmp',
           name: 'ppmp',
           component: PPMPListView,
+          meta: {
+            roles: ['End-user', 'Unit Head', 'Procurement Staff', 'System Administrator'],
+          },
         },
         {
           path: 'ppmp/create/:id?',
           name: 'ppmp-create',
           component: CreatePPMPView,
+          meta: {
+            roles: ['End-user', 'System Administrator'],
+          },
         },
         {
           path: 'ppmp/:id/revise',
@@ -107,7 +115,59 @@ const router = createRouter({
           name: 'procurement-projects',
           component: ProcurementProjectsView,
           meta: {
-            roles: ['Procurement Staff', 'System Administrator'],
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'System Administrator',
+            ],
+          },
+        },
+        {
+          path: 'procurement-projects/:id',
+          name: 'procurement-project-detail',
+          component: ProcurementProjectsView,
+          meta: {
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'System Administrator',
+            ],
+          },
+        },
+        {
+          path: 'procurement-execution',
+          name: 'procurement-execution',
+          component: ProcurementExecutionView,
+          meta: {
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'System Administrator',
+            ],
+          },
+        },
+        {
+          path: 'procurement-execution/:id',
+          name: 'procurement-execution-detail',
+          component: ProcurementExecutionView,
+          meta: {
+            roles: [
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'Bids and Awards Committee Chairperson',
+              'BAC',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'System Administrator',
+            ],
           },
         },
         {
@@ -141,6 +201,42 @@ const router = createRouter({
               'BAC',
               'Head of the Procuring Entity',
               'Medical Center Chief',
+            ],
+          },
+        },
+        {
+          path: 'purchase-requests',
+          name: 'purchase-requests',
+          component: PurchaseRequestsView,
+          meta: {
+            roles: [
+              'End-user',
+              'Unit Head',
+              'PBDC',
+              'Chief Administrative Officer',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'System Administrator',
+            ],
+          },
+        },
+        {
+          path: 'purchase-requests/:id',
+          name: 'purchase-request-detail',
+          component: PurchaseRequestsView,
+          meta: {
+            roles: [
+              'End-user',
+              'Unit Head',
+              'PBDC',
+              'Chief Administrative Officer',
+              'Head of the Procuring Entity',
+              'Medical Center Chief',
+              'Procurement Staff',
+              'Bids and Awards Committee Secretariat',
+              'System Administrator',
             ],
           },
         },
@@ -245,6 +341,8 @@ const ROUTE_TITLES: Record<string, string> = {
   'procurement-projects': 'Procurement Projects',
   'app-management': 'Annual Procurement Plans',
   'app-detail': 'APP Details',
+  'purchase-requests': 'Purchase Requests (PR)',
+  'purchase-request-detail': 'Purchase Request Details',
   'planning-lifecycle': 'PBDC Reconciliation',
   'unit-head-ppmp-approvals': 'Unit Head Approval Queue',
   'ppmp-preferences': 'Preferred Categories',

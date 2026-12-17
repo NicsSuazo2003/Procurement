@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ArrowLeft, Save, Send, AlertCircle, FileText, Printer, Building2, Settings } from '@lucide/vue'
+import { ArrowLeft, Save, Send, AlertCircle, FileText, Printer, Building2, Settings, ChevronDown, HelpCircle, Copy, X } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 
 import { useCreatePPMPViewModel } from '../viewmodels/useCreatePPMPViewModel'
@@ -37,9 +37,29 @@ const {
   planType,
   isAddendum,
   carriedFromReference,
+  previousPPMPs,
+  isLoadingPreviousPPMPs,
+  isCloningPPMP,
+  cloneSummary,
+  loadPreviousPPMPs,
+  cloneFromPreviousPPMP,
 } = createPPMPViewModel
 
 const showSaveDraftConfirm = ref(false)
+const showNgpaGuide = ref(false)
+const showCloneModal = ref(false)
+
+async function openCloneModal(): Promise<void> {
+  showCloneModal.value = true
+  await loadPreviousPPMPs()
+}
+
+async function handleSelectCloneSource(ppmpId: number): Promise<void> {
+  const result = await cloneFromPreviousPPMP(ppmpId)
+  if (result) {
+    showCloneModal.value = false
+  }
+}
 
 function printPPMP(): void {
   window.print()
@@ -74,36 +94,40 @@ async function confirmSaveDraft(): Promise<void> {
           </p>
         </div>
 
-        <span
-          class="inline-flex items-center gap-2 self-start rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-600/20 tabular-nums sm:self-auto"
-        >
-          <span class="h-2 w-2 rounded-full bg-brand-600"></span>
-          {{ selectedItems.length }} item(s) budgeted
-        </span>
+        <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <button
+            v-if="!isEditMode && !isLoading"
+            type="button"
+            class="drmc-btn-secondary px-3.5 py-2 text-xs"
+            :disabled="isSaving || isCloningPPMP"
+            @click="openCloneModal"
+          >
+            <Copy :size="14" />
+            Copy from Previous PPMP
+          </button>
+
+          <span
+            class="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-600/20 tabular-nums"
+          >
+            <span class="h-2 w-2 rounded-full bg-brand-600"></span>
+            {{ selectedItems.length }} item(s) budgeted
+          </span>
+        </div>
       </div>
 
-      <!-- 3-STEP QUICK GUIDE FOR FIRST-TIME / NON-TECH USERS -->
-      <div class="mt-4 grid grid-cols-1 gap-2.5 rounded-2xl border border-brand-200/80 bg-brand-50/40 p-3.5 sm:grid-cols-3">
-        <div class="flex items-start gap-2.5">
-          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">1</span>
-          <p class="text-xs leading-relaxed text-slate-700">
-            <strong class="block text-slate-900">Check Year & Plan Type</strong>
-            Confirm the fiscal year and whether this is an Indicative or Final plan below.
-          </p>
+      <!-- COMPACT 3-STEP QUICK GUIDE -->
+      <div class="mt-3.5 grid grid-cols-1 gap-2 rounded-2xl border border-brand-200/80 bg-brand-50/40 px-4 py-2.5 sm:grid-cols-3">
+        <div class="flex items-center gap-2.5">
+          <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">1</span>
+          <p class="text-xs text-slate-700"><strong class="text-slate-900">Set Year &amp; Stage</strong> (Indicative / Final)</p>
         </div>
-        <div class="flex items-start gap-2.5">
-          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">2</span>
-          <p class="text-xs leading-relaxed text-slate-700">
-            <strong class="block text-slate-900">Pick a Category & Add Items</strong>
-            Select standard items from the catalogue, or use <strong>Additional Sheet</strong> for unlisted items.
-          </p>
+        <div class="flex items-center gap-2.5">
+          <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">2</span>
+          <p class="text-xs text-slate-700"><strong class="text-slate-900">Pick Category &amp; Add Items</strong> (Catalogue / Additional)</p>
         </div>
-        <div class="flex items-start gap-2.5">
-          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">3</span>
-          <p class="text-xs leading-relaxed text-slate-700">
-            <strong class="block text-slate-900">Save Draft or Submit</strong>
-            Review your total budget at the bottom and submit to your Unit Head.
-          </p>
+        <div class="flex items-center gap-2.5">
+          <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">3</span>
+          <p class="text-xs text-slate-700"><strong class="text-slate-900">Review &amp; Submit</strong> to Unit Head</p>
         </div>
       </div>
     </div>
@@ -132,7 +156,15 @@ async function confirmSaveDraft(): Promise<void> {
 
     <template v-else>
       <div
-        v-if="carriedFromReference"
+        v-if="cloneSummary"
+        role="status"
+        aria-live="polite"
+        class="rounded-xl border border-emerald-200 bg-emerald-50/90 p-4 text-sm font-medium text-emerald-950 print:hidden"
+      >
+        {{ cloneSummary }}
+      </div>
+      <div
+        v-else-if="carriedFromReference"
         role="status"
         aria-live="polite"
         class="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 text-sm text-emerald-900 print:hidden"
@@ -201,11 +233,11 @@ async function confirmSaveDraft(): Promise<void> {
               class="drmc-input h-11 font-medium"
               :disabled="isSaving || isEditMode"
             >
-              <option value="Initial">Initial annual PPMP</option>
-              <option value="Supplemental">Supplemental / Revised PPMP</option>
+              <option value="Initial">Initial Annual PPMP (1 per unit/year)</option>
+              <option value="Supplemental">Supplemental / Revised PPMP (As needed)</option>
             </select>
-            <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-              One initial PPMP is allowed per unit and planning year; supplemental submissions may be repeated.
+            <p class="mt-1 text-[11px] text-slate-500">
+              1 Initial PPMP per year; Supplemental may be added anytime as needed.
             </p>
             <label
               v-if="submissionType === 'Supplemental'"
@@ -227,7 +259,7 @@ async function confirmSaveDraft(): Promise<void> {
               for="ppmp-plan-type"
               class="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500"
             >
-              Plan Type (HOP-QR-PRO-001)
+              Plan Stage (HOP-QR-PRO-001)
             </label>
             <select
               id="ppmp-plan-type"
@@ -235,11 +267,40 @@ async function confirmSaveDraft(): Promise<void> {
               class="drmc-input h-11 font-medium"
               :disabled="isSaving || isEditMode"
             >
-              <option value="Indicative">Indicative — Preliminary Plan (Before Final Budget)</option>
-              <option value="Final">Final — Official Plan (After Budget Approval)</option>
+              <option value="Indicative">Indicative — Preliminary (Before GAA / Final Budget)</option>
+              <option value="Final">Final — Official (After GAA / WFP Budget Approval)</option>
             </select>
-            <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-              Choose <strong>Indicative</strong> while the fiscal-year budget is still proposed, or <strong>Final</strong> once the official budget (GAA / WFP) is approved.
+            <p class="mt-1 text-[11px] text-slate-500">
+              Indicative before GAA approval; Final once official budget (WFP) is approved.
+            </p>
+          </div>
+        </div>
+
+        <!-- Collapsible NGPA Submission Rules Guide -->
+        <div class="mt-3.5 border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 transition hover:text-blue-900"
+            @click="showNgpaGuide = !showNgpaGuide"
+          >
+            <HelpCircle :size="14" />
+            <span>Need help? How PPMP submissions work (RA 12009 / NGPA)</span>
+            <ChevronDown
+              :size="14"
+              class="transition-transform"
+              :class="{ 'rotate-180': showNgpaGuide }"
+            />
+          </button>
+
+          <div
+            v-if="showNgpaGuide"
+            class="mt-2.5 grid grid-cols-1 gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-xs text-blue-950 sm:grid-cols-2"
+          >
+            <p class="leading-relaxed text-blue-900/90">
+              <strong>1. Annual Submissions:</strong> Submit <strong>1 Initial PPMP</strong> per fiscal year (<strong>Indicative</strong> before GAA approval; updated/reconciled to <strong>Final</strong> once GAA / WFP is approved).
+            </p>
+            <p class="leading-relaxed text-blue-900/90">
+              <strong>2. Supplemental / Revised PPMPs:</strong> No fixed limit — submit whenever needed for new funds/sub-allotments, urgent hospital needs, WFP realignment, or failed-bidding reviews (consolidated into an <strong>Updated APP</strong>).
             </p>
           </div>
         </div>
@@ -347,6 +408,92 @@ async function confirmSaveDraft(): Promise<void> {
         </div>
       </template>
     </template>
+
+    <!-- IN-APP COPY FROM PREVIOUS PPMP MODAL -->
+    <div
+      v-if="showCloneModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="clone-ppmp-title"
+      class="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+      @click.self="showCloneModal = false"
+    >
+      <div class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div class="flex items-start justify-between gap-4 border-b border-slate-200 bg-slate-50/80 px-6 py-4">
+          <div>
+            <h2 id="clone-ppmp-title" class="text-lg font-bold text-slate-900">
+              Copy Items from a Previous PPMP
+            </h2>
+            <p class="mt-1 text-xs text-slate-600">
+              Saves time on recurring hospital supplies. Copied items automatically use the latest Procurement catalogue prices for your selected Fiscal Year and stay as an editable Draft.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+            @click="showCloneModal = false"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-5">
+          <div v-if="isLoadingPreviousPPMPs" class="py-10 text-center text-sm text-slate-500">
+            Loading your unit's previous PPMPs...
+          </div>
+
+          <div
+            v-else-if="previousPPMPs.length === 0"
+            class="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center text-sm text-slate-600"
+          >
+            No previous PPMPs with items were found for your unit yet.
+          </div>
+
+          <div v-else class="space-y-2.5">
+            <div
+              v-for="prev in previousPPMPs"
+              :key="prev.ppmpId"
+              class="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-brand-400 hover:bg-brand-50/30 sm:flex-row sm:items-center"
+            >
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-sm font-bold text-slate-900">{{ prev.ppmpReference }}</span>
+                  <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                    FY {{ prev.planningYear }}
+                  </span>
+                  <span class="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
+                    {{ prev.planType }} · {{ prev.ppmpType }}
+                  </span>
+                </div>
+                <p class="mt-1 text-xs text-slate-500 tabular-nums">
+                  {{ prev.itemCount }} item(s) · {{ formatCurrency(prev.estimatedBudget) }} · Status: {{ prev.status }}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                class="drmc-btn-primary shrink-0 px-3.5 py-2 text-xs"
+                :disabled="isCloningPPMP"
+                @click="handleSelectCloneSource(prev.ppmpId)"
+              >
+                <Copy :size="14" />
+                {{ isCloningPPMP ? 'Copying...' : 'Copy into Draft' }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end border-t border-slate-200 bg-slate-50/80 px-6 py-3.5">
+          <button
+            type="button"
+            class="drmc-btn-secondary px-4 py-2 text-xs"
+            @click="showCloneModal = false"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- IN-APP SAVE DRAFT CONFIRMATION MODAL -->
     <PPMPConfirmModal

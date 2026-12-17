@@ -1258,7 +1258,25 @@ function formatHistoricalText(value: string | null): string {
               PPMP Submission Type
             </p>
             <p class="mt-1 font-semibold text-slate-900">
-              {{ ppmp.ppmpType }}
+              {{ ppmp.ppmpType === 'Supplemental' ? 'Supplemental / Revised PPMP' : 'Initial Annual PPMP' }}
+            </p>
+          </div>
+
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Plan Stage
+            </p>
+            <p class="mt-1">
+              <span
+                :class="[
+                  'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                  ppmp.planType === 'Final'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-sky-100 text-sky-800',
+                ]"
+              >
+                {{ ppmp.planType === 'Final' ? 'Final (Approved Budget)' : 'Indicative (Preliminary)' }}
+              </span>
             </p>
           </div>
 
@@ -1362,8 +1380,11 @@ function formatHistoricalText(value: string | null): string {
 
         <p class="mt-3 text-sm text-slate-600">
           This PPMP was submitted on
-          <strong class="text-slate-900">{{ formatDate(ppmp.submittedAt) }}</strong>.
-          End-users submit once; additional items or changes must be requested through Procurement during review.
+          <strong class="text-slate-900">{{ formatDate(ppmp.submittedAt) }}</strong>
+          and is now locked for review so approvers evaluate a fixed version.
+          If corrections are needed during review, your Unit Head, Procurement, or PBDC can return it for revision.
+          For additional items, new funding, urgent hospital needs, or post-approval updates later in the year, create a
+          <strong class="text-slate-900">Supplemental / Revised PPMP</strong>.
         </p>
       </section>
 
@@ -2401,6 +2422,17 @@ function formatHistoricalText(value: string | null): string {
             <div class="ppmp-signature-role">[Head of the End-User or Implementing Unit]</div>
             <div class="ppmp-signature-date">Date : ____________</div>
           </div>
+
+          <div class="ppmp-signature-col">
+            <div class="ppmp-signature-label">Noted by:</div>
+            <div class="ppmp-signature-name">&nbsp;</div>
+            <div class="ppmp-signature-line"></div>
+            <div class="ppmp-signature-role">Signature over Printed Name</div>
+            <div class="ppmp-signature-line ppmp-signature-line--spaced"></div>
+            <div class="ppmp-signature-role">Designation</div>
+            <div class="ppmp-signature-role">[Division Head]</div>
+            <div class="ppmp-signature-date">Date : ____________</div>
+          </div>
         </div>
       </section>
     </template>
@@ -3173,9 +3205,9 @@ function formatHistoricalText(value: string | null): string {
 /* SIGNATURES */
 .ppmp-signatures {
   display: grid;
-  grid-template-columns: 260px 260px;
-  gap: 80px;
-  padding: 18px 0 8px 32px;
+  grid-template-columns: repeat(3, minmax(200px, 1fr));
+  gap: 40px;
+  padding: 18px 24px 8px 24px;
   font-size: 8.5pt;
 }
 

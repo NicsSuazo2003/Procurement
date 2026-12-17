@@ -361,6 +361,18 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var pendingMigrations = (await db.Database.GetPendingMigrationsAsync()).ToList();
+        if (pendingMigrations.Count > 0)
+        {
+            Console.WriteLine($"[DB] Applying {pendingMigrations.Count} pending migration(s): {string.Join(", ", pendingMigrations)}");
+            await db.Database.MigrateAsync();
+            Console.WriteLine("[DB] Pending migrations applied successfully.");
+        }
+    }
+
     app.UseSwagger();
     app.UseSwaggerUI();
 
